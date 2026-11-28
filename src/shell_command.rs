@@ -13,6 +13,9 @@ pub(crate) struct Command {
     pub dynamic_words: Vec<String>,
     /// Nested execution environments; directory changes do not escape them.
     pub scope: Vec<usize>,
+    /// A function definition is syntax evidence for guards, not an execution
+    /// attempt for traces. Consumers choose how to handle this distinction.
+    pub deferred: bool,
 }
 
 #[derive(Debug, Default)]
@@ -49,13 +52,14 @@ fn parse_at_depth(source: &str, depth: usize) -> Parsed {
         incomplete: tree.root_node().has_error(),
         ..Parsed::default()
     };
-    visit(tree.root_node(), source.as_bytes(), &[], &mut result);
+    visit(tree.root_node(), source.as_bytes(), &[], false, &mut result);
     wrappers::expand(&mut result, depth);
     result
 }
 
-fn visit(node: Node<'_>, bytes: &[u8], scope: &[usize], result: &mut Parsed) {
+fn visit(node: Node<'_>, bytes: &[u8], scope: &[usize], deferred: bool, result: &mut Parsed) {
     let mut nested = scope.to_vec();
+    let deferred = deferred || node.kind() == "function_definition";
     if matches!(
         node.kind(),
         "subshell" | "command_substitution" | "process_substitution" | "function_definition"
@@ -90,6 +94,7 @@ fn visit(node: Node<'_>, bytes: &[u8], scope: &[usize], result: &mut Parsed) {
             words,
             dynamic_words,
             scope: nested.clone(),
+            deferred,
         };
         // Keep dynamic names in execution order as opaque words. Consumers may
         // recognize evidence without claiming to know their expanded value.
@@ -103,7 +108,7 @@ fn visit(node: Node<'_>, bytes: &[u8], scope: &[usize], result: &mut Parsed) {
         if node.kind() == "pipeline" {
             child_scope.push(child.start_byte());
         }
-        visit(child, bytes, &child_scope, result);
+        visit(child, bytes, &child_scope, deferred, result);
     }
 }
 

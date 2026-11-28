@@ -296,7 +296,7 @@ mod record_tests {
     #[test]
     fn an_ABSTAINED_item_is_CLAIMED_so_the_unscoped_fallback_cannot_refill_it() {
         let a = action::resolve("ssh build-01 uptime");
-        let fields = action_record_fields(&a, None, None, serde_json::Value::Null);
+        let fields = action_record_fields(&a, None, None, serde_json::Value::Null, None);
         let item = item_of(&fields);
         assert!(
             item.is_some(),
@@ -312,7 +312,7 @@ mod record_tests {
     #[test]
     fn a_RESOLVED_item_is_carried_onto_the_action_record() {
         let a = action::resolve("ssh build-01 uptime");
-        let fields = action_record_fields(&a, None, None, "aegis-1mp1ls".into());
+        let fields = action_record_fields(&a, None, None, "aegis-1mp1ls".into(), None);
         assert_eq!(
             item_of(&fields)
                 .as_ref()
@@ -330,6 +330,7 @@ mod record_tests {
             None,
             Some("toolu_01LZuzmpbrEofYJYn4F177Vq".into()),
             "aegis-1mp1ls".into(),
+            Some("session-from-payload"),
         );
         assert_eq!(
             fields
@@ -337,6 +338,13 @@ mod record_tests {
                 .find(|(k, _)| *k == "action_id")
                 .and_then(|(_, v)| v.as_str()),
             Some("toolu_01LZuzmpbrEofYJYn4F177Vq")
+        );
+        assert_eq!(
+            fields
+                .iter()
+                .find(|(key, _)| *key == "session")
+                .map(|(_, value)| value.as_str()),
+            Some(Some("session-from-payload"))
         );
         assert_eq!(
             item_of(&fields)

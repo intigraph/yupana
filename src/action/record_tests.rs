@@ -1,0 +1,125 @@
+use super::*;
+
+#[test]
+fn compound_records_keep_each_known_segment_and_unknown_sibling() {
+    let rows = resolve_records("cd project && gh pr merge 17 --repo owner/project; mystery | systemctl restart worker.service");
+    assert_eq!(rows.len(), 4);
+    assert!(!rows[0].is_known());
+    assert_eq!(rows[1].args.as_ref().unwrap()["pr"], "17");
+    assert!(!rows[2].is_known());
+    assert_eq!(rows[3].args.as_ref().unwrap()["service"], "worker");
+    // Enforcement still abstains on compounds.
+    assert!(!crate::action::resolve("cd project && gh pr merge 17").is_known());
+}
+
+#[test]
+fn prose_heredocs_and_dynamic_arguments_are_not_resolved_targets() {
+    for command in [
+        "deploy() { gh pr merge 17 --repo owner/project; }",
+        "echo 'gh pr merge 17 --repo owner/project'",
+        "cat <<'EOF'\ngh pr merge 17 --repo owner/project\nEOF",
+        "gh pr merge $NUMBER --repo owner/project",
+    ] {
+        assert!(resolve_records(command)
+            .iter()
+            .all(|action| !action.is_known()));
+    }
+}
+
+#[test]
+fn structured_arguments_exclude_body_and_credentials() {
+    let rows = resolve_records("gh pr comment 17 --repo owner/project --body 'private text'; gh api repos/owner/project/pulls/18/merge -X PUT -H 'Authorization: secret'");
+    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "owner/project");
+    assert_eq!(rows[1].args.as_ref().unwrap()["pr"], "18");
+    let encoded = format!("{rows:?}");
+    assert!(!encoded.contains("private text"));
+    assert!(!encoded.contains("secret"));
+    let rows = resolve_records("gh api 'repos/owner/project?token=private-query' -X PATCH");
+    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "owner/project");
+    assert!(!format!("{rows:?}").contains("private-query"));
+}
+
+#[test]
+fn global_options_and_option_values_do_not_become_operands() {
+    let rows = resolve_records("gh --repo owner/project pr close 19 --body '--repo hidden/secret'; sd --quipu https://store.example --graph urn:project update issue-7 --notes 'private text'");
+    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "owner/project");
+    assert_eq!(rows[0].args.as_ref().unwrap()["pr"], "19");
+    assert_eq!(rows[1].args.as_ref().unwrap()["item"], "issue-7");
+    assert_eq!(rows[1].target_class, TargetClass::Item);
+    assert!(!format!("{rows:?}").contains("hidden/secret"));
+    assert!(!format!("{rows:?}").contains("private text"));
+    let api = resolve_records(
+        "gh api --method PUT repos/owner/project/pulls/20/merge -H 'X-Test: private'",
+    );
+    assert_eq!(api[0].args.as_ref().unwrap()["pr"], "20");
+}
+
+#[test]
+fn ssh_option_values_do_not_masquerade_as_the_destination() {
+    let rows = resolve_records("ssh -o ProxyCommand=hidden -p 2200 -i key worker uname");
+    assert_eq!(rows[0].args.as_ref().unwrap()["host"], "worker");
+    assert!(!format!("{rows:?}").contains("hidden"));
+}
+
+#[test]
+fn quipu_http_records_only_the_graph_and_endpoint() {
+    let words = [
+        "-H",
+        "Authorization: private",
+        "--json",
+        r#"{"graph":"urn:graph:one","secret":"private payload"}"#,
+        "https://store.example/update",
+    ];
+    let row = mutations::http("curl", &words, Some("https://store.example")).unwrap();
+    assert_eq!(row.target.as_deref(), Some("urn:graph:one"));
+    assert!(!format!("{row:?}").contains("private"));
+    assert!(mutations::http("curl", &words, Some("https://foreign.example")).is_none());
+    assert!(mutations::http(
+        "curl",
+        &["-X", "GET", "--json", "{}", "https://store.example/update"],
+        Some("https://store.example")
+    )
+    .is_none());
+}
+
+#[test]
+fn literal_cd_resolves_the_named_remote_without_leaking_from_a_subshell() {
+    let temp = tempfile::tempdir().unwrap();
+    for repo in ["outer", "inner"] {
+        let root = temp.path().join(repo);
+        std::fs::create_dir(&root).unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&root)
+            .status()
+            .unwrap()
+            .success());
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                &format!("https://forge.example/owner/{repo}.git")
+            ])
+            .status()
+            .unwrap()
+            .success());
+    }
+    let rows = resolve_records_at(
+        "cd outer && (cd ../inner && git push origin topic:main); git push origin topic",
+        temp.path(),
+    );
+    let pushes: Vec<_> = rows
+        .iter()
+        .filter(|row| row.verb.as_deref() == Some("push"))
+        .collect();
+    assert_eq!(pushes[0].args.as_ref().unwrap()["repo"], "inner");
+    assert_eq!(pushes[0].args.as_ref().unwrap()["git_ref"], "main");
+    assert_eq!(pushes[1].args.as_ref().unwrap()["repo"], "outer");
+    assert_eq!(pushes[1].args.as_ref().unwrap()["git_ref"], "topic");
+    let rows = resolve_records_at("git -C inner push origin topic:release", temp.path());
+    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "inner");
+    assert_eq!(rows[0].args.as_ref().unwrap()["git_ref"], "release");
+}

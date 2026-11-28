@@ -63,12 +63,19 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
                 (reference, state)
             });
         let resolved = action::resolve(&cmd);
-        record(
-            &resolved,
-            grounding,
-            input.as_ref().and_then(|i| i.tool_use_id.clone()),
-            input.as_ref().and_then(|i| i.session_id.as_deref()),
-        );
+        // Trace resolution cannot broaden the enforcement resolver below.
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let root = input
+            .as_ref()
+            .map_or_else(|| cwd.clone(), |input| input.root(&cwd));
+        for action in action::resolve_records_at(&cmd, &root) {
+            record(
+                &action,
+                grounding.clone(),
+                input.as_ref().and_then(|i| i.tool_use_id.clone()),
+                input.as_ref().and_then(|i| i.session_id.as_deref()),
+            );
+        }
         #[cfg(feature = "quipu")]
         let ci = crate::ci_shift::hook_advisory(&buf, &cmd);
         #[cfg(not(feature = "quipu"))]
@@ -256,7 +263,7 @@ fn record(
     let item = crate::plate::current(session).map_or(serde_json::Value::Null, Into::into);
     crate::metrics::emit(
         "action",
-        &action_record_fields(a, grounding, action_id, item),
+        &action_record_fields(a, grounding, action_id, item, session),
     );
 }
 
@@ -283,6 +290,7 @@ pub fn action_record_fields<'a>(
     )>,
     action_id: Option<String>,
     item: serde_json::Value,
+    session: Option<&str>,
 ) -> Vec<(&'a str, serde_json::Value)> {
     let mut fields = action_fields(a, grounding);
     // The harness's id for this tool call, carried so the OUTCOME record can be
@@ -295,6 +303,11 @@ pub fn action_record_fields<'a>(
     }
     // ALWAYS pushed, including as Null — see the note above.
     fields.push(("item", item));
+    // Keep the harness session alongside its scoped item. Missing stays
+    // missing; never borrow an ambient session from another hook invocation.
+    if let Some(session) = session.filter(|session| !session.is_empty()) {
+        fields.push(("session", session.into()));
+    }
     fields
 }
 

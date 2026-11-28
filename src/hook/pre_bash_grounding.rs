@@ -17,6 +17,9 @@ pub(super) fn action_fields<'a>(
     if let Some(target) = &action.target {
         fields.push(("target", target.clone().into()));
     }
+    if let Some(args) = &action.args {
+        fields.push(("args", serde_json::json!(args)));
+    }
     if let Some((reference, state)) = grounding {
         let outcome = match &state {
             turn_grounding::GroundingState::Used => crate::trace::Outcome::Satisfied,

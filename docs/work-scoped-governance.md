@@ -125,12 +125,22 @@ the agent's *own* tool calls and nothing else. See [Non-goals](#what-this-cannot
 
 ### 2. Trace
 
-Every consulted action emits one record:
+Every consulted action emits a record. Bash observations emit one per parsed
+simple command, so an unknown sibling does not erase a known action:
 
 ```text
-(actor, work_item, verb, target, target_class, blast_radius,
+(actor, session?, work_item, verb, target, target_class, args?, blast_radius,
  verdict, rule_id, scope_provenance, outcome, ts)
 ```
+
+The optional `args` object carries resolved repository, ref, PR, host, service,
+item and graph identifiers. Git remote names are resolved in the hook cwd and
+literal directory scope; unknown identities stay absent. Quipu HTTP writes are
+recognized only at the configured `QUIPU_SERVER` origin, with an explicit graph
+field when present. Headers, bodies and raw shell text are never copied into
+these action fields. Expansions and deferred function bodies abstain. These
+observations describe attempts, not successful execution, and do not broaden
+the separate action-scope enforcement resolver.
 
 **Records and rules share one vocabulary.** A policy is then a saved query over records
 plus an effect, which buys three properties at once:

@@ -43,6 +43,10 @@ pub enum TargetClass {
     Repo,
     /// An LXC/Docker/Podman container, by id or name.
     Container,
+    /// A work tracker identifier, observed rather than used for enforcement.
+    Item,
+    /// An explicit graph IRI on a write request.
+    Graph,
     /// We could not tell. NOT an error, and not a lesser answer — see the
     /// module note: an honest abstention is what keeps the trace usable as
     /// evidence.
@@ -59,6 +63,8 @@ impl TargetClass {
             TargetClass::Service => "service",
             TargetClass::Repo => "repo",
             TargetClass::Container => "container",
+            TargetClass::Item => "item",
+            TargetClass::Graph => "graph",
             TargetClass::Unknown => "unknown",
         }
     }
@@ -76,6 +82,8 @@ pub struct Action {
     pub target: Option<String>,
     /// What KIND of thing `target` is; `Unknown` is the honest default.
     pub target_class: TargetClass,
+    /// Resolved literal fields only; never raw shell text or headers.
+    pub args: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl Action {
@@ -85,6 +93,7 @@ impl Action {
             verb: None,
             target: None,
             target_class: TargetClass::Unknown,
+            args: None,
         }
     }
 
@@ -93,6 +102,7 @@ impl Action {
             verb: Some(verb.to_string()),
             target: Some(target.to_string()),
             target_class: class,
+            args: None,
         }
     }
 
@@ -102,6 +112,10 @@ impl Action {
         self.target_class != TargetClass::Unknown
     }
 }
+
+#[path = "action/record.rs"]
+mod record;
+pub use record::{resolve_records, resolve_records_at};
 
 /// Split a command line into bare words. Deliberately NOT a shell parser: it
 /// strips only simple surrounding quotes, and any command containing shell
