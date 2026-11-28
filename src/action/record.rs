@@ -62,7 +62,7 @@ pub fn resolve_records_at(source: &str, root: &std::path::Path) -> Vec<Action> {
                     }
                     RepoRef::Url(repo) => {
                         if let Some(repo) = super::repo_name(&repo) {
-                            args.insert("repo".into(), repo);
+                            args.entry("repo".into()).or_insert(repo);
                         }
                     }
                     RepoRef::Remote(remote) => {
@@ -71,14 +71,14 @@ pub fn resolve_records_at(source: &str, root: &std::path::Path) -> Vec<Action> {
                             .and_then(|root| crate::git::run(root, &["remote", "get-url", &remote]))
                             .and_then(|url| crate::git::repo_name_from_url(url.trim()));
                         if let Some(repo) = repo {
-                            args.insert("repo".into(), repo);
+                            args.entry("repo".into()).or_insert(repo);
                         }
                     }
                     RepoRef::Cwd => {
                         if let Some(repo) =
                             directory.as_deref().and_then(crate::git::origin_repo_name)
                         {
-                            args.insert("repo".into(), repo);
+                            args.entry("repo".into()).or_insert(repo);
                         }
                     }
                 }
@@ -97,10 +97,11 @@ pub fn resolve_records_at(source: &str, root: &std::path::Path) -> Vec<Action> {
                 args.insert("repo".into(), repo);
             }
         }
-        if words
-            .first()
-            .is_some_and(|word| matches!(word.rsplit('/').next(), Some("git" | "gh")))
-        {
+        if words.first().is_some_and(|word| {
+            word.rsplit('/').next() == Some("gh")
+                || (word.rsplit('/').next() == Some("git")
+                    && action.verb.as_deref() == Some("push"))
+        }) {
             if let Some(repo) = args.get("repo") {
                 action.target = Some(repo.clone());
                 action.target_class = TargetClass::Repo;

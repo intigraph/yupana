@@ -93,7 +93,7 @@ fn gh(words: &[&str]) -> Option<Action> {
     )?;
     let operands = &parsed.operands;
     let mut args = BTreeMap::new();
-    let repo = parsed.value(&["-R", "--repo"]).map(str::to_string);
+    let mut repo = parsed.value(&["-R", "--repo"]).map(str::to_string);
     if let Some(repo) = &repo {
         if repo.split('/').count() != 2
             || !repo
@@ -116,6 +116,19 @@ fn gh(words: &[&str]) -> Option<Action> {
                 .filter(|value| value.chars().all(|c| c.is_ascii_digit()));
             if let Some(pr) = pr {
                 args.insert("pr".into(), (*pr).to_string());
+            }
+            // A URL selector names its own repository. Never substitute the
+            // hook cwd for an explicit foreign PR URL.
+            if let Some(selector) = operands.get(2).filter(|value| value.contains("://")) {
+                let url = url::Url::parse(selector).ok()?;
+                let parts: Vec<_> = url.path_segments()?.collect();
+                if parts.len() != 4 || parts[2] != "pull" || parts[3].parse::<u64>().ok()? == 0 {
+                    return None;
+                }
+                let slug = format!("{}/{}", parts[0], parts[1]);
+                args.insert("repo".into(), slug.clone());
+                args.insert("pr".into(), parts[3].into());
+                repo = Some(slug);
             }
             let mut resolved = Action::unknown();
             resolved.verb = Some(verb.into());
@@ -279,44 +292,47 @@ fn ssh(words: &[&str]) -> Option<Action> {
 }
 
 pub(super) fn http(program: &str, words: &[&str], endpoint: Option<&str>) -> Option<Action> {
-    let parsed = options::parse(
-        words,
-        &[
-            "-X",
-            "--request",
-            "-H",
-            "--header",
-            "-d",
-            "--data",
-            "--data-raw",
-            "--data-binary",
-            "--json",
-            "--cacert",
-            "--cert",
-            "--key",
-            "--max-time",
-            "--connect-timeout",
-            "-o",
-            "--output",
-            "-u",
-            "--user",
-        ],
-        &[
-            "-s",
-            "-S",
-            "-sS",
-            "--silent",
-            "--show-error",
-            "-f",
-            "--fail",
-            "--fail-with-body",
-            "-L",
-            "--location",
-            "-i",
-            "--include",
-            "--compressed",
-        ],
-    )?;
+    let mut valued = vec![
+        "-X",
+        "--request",
+        "-H",
+        "--header",
+        "-d",
+        "--data",
+        "--data-raw",
+        "--data-binary",
+        "--json",
+        "--cacert",
+        "--cert",
+        "--key",
+        "--max-time",
+        "--connect-timeout",
+        "-o",
+        "--output",
+        "-u",
+        "--user",
+    ];
+    let mut switches = vec![
+        "-s",
+        "-S",
+        "-sS",
+        "--silent",
+        "--show-error",
+        "-f",
+        "--fail",
+        "--fail-with-body",
+        "-L",
+        "--location",
+        "-i",
+        "--include",
+        "--compressed",
+    ];
+    // curl takes a body after --json; HTTPie uses it as a mode switch.
+    if program != "curl" {
+        valued.retain(|flag| *flag != "--json");
+        switches.extend(["--json", "-j"]);
+    }
+    let parsed = options::parse(words, &valued, &switches)?;
     let url = parsed
         .operands
         .iter()
@@ -353,7 +369,24 @@ pub(super) fn http(program: &str, words: &[&str], endpoint: Option<&str>) -> Opt
     let body = parsed
         .value(&["-d", "--data", "--data-raw", "--data-binary", "--json"])
         .map(str::to_string);
-    let method = explicit.unwrap_or_else(|| if body.is_some() { "POST" } else { "GET" }.into());
+    let http_fields = program != "curl"
+        && parsed.operands.iter().any(|word| {
+            word.split_once('=').is_some_and(|(key, value)| {
+                !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c))
+                    && !value.starts_with('=')
+            })
+        });
+    let method = explicit.unwrap_or_else(|| {
+        if body.is_some() || http_fields {
+            "POST"
+        } else {
+            "GET"
+        }
+        .into()
+    });
     if !["POST", "PUT", "PATCH", "DELETE"].contains(&method.to_uppercase().as_str()) {
         return None;
     }

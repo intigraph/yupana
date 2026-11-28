@@ -134,7 +134,7 @@ simple command, so an unknown sibling does not erase a known action:
 ```
 
 The optional `args` object carries resolved repository, ref, PR, host, service,
-item and graph identifiers. Git remote names are resolved in the hook cwd and
+item and graph identifiers. Git push remote names are resolved in the hook cwd and
 literal directory scope; unknown identities stay absent. Quipu HTTP writes are
 recognized only at the configured `QUIPU_SERVER` origin, with an explicit graph
 field when present. Headers, bodies and raw shell text are never copied into

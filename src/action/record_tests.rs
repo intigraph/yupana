@@ -37,6 +37,12 @@ fn structured_arguments_exclude_body_and_credentials() {
     let rows = resolve_records("gh api 'repos/owner/project?token=private-query' -X PATCH");
     assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "owner/project");
     assert!(!format!("{rows:?}").contains("private-query"));
+    let rows = resolve_records(
+        "gh pr merge https://forge.example/foreign/project/pull/23?token=private-query",
+    );
+    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "foreign/project");
+    assert_eq!(rows[0].args.as_ref().unwrap()["pr"], "23");
+    assert!(!format!("{rows:?}").contains("private-query"));
 }
 
 #[test]
@@ -62,7 +68,42 @@ fn ssh_option_values_do_not_masquerade_as_the_destination() {
 }
 
 #[test]
+fn existing_non_landing_git_observations_are_preserved() {
+    for verb in ["clone", "pull", "fetch"] {
+        let rows = resolve_records(&format!(
+            "git {verb} https://forge.example/owner/project.git"
+        ));
+        assert_eq!(rows[0].target.as_deref(), Some("project"));
+        assert_eq!(rows[0].verb.as_deref(), Some(verb));
+    }
+}
+
+#[test]
 fn quipu_http_records_only_the_graph_and_endpoint() {
+    let endpoint = Some("https://store.example");
+    assert!(mutations::http(
+        "http",
+        &[
+            "--json",
+            "GET",
+            "https://store.example/update",
+            "graph=urn:graph:one"
+        ],
+        endpoint
+    )
+    .is_none());
+    let implicit = mutations::http(
+        "http",
+        &[
+            "--json",
+            "https://store.example/update",
+            "graph=urn:graph:one",
+        ],
+        endpoint,
+    )
+    .unwrap();
+    assert_eq!(implicit.target.as_deref(), Some("urn:graph:one"));
+    assert_eq!(implicit.verb.as_deref(), Some("post"));
     let words = [
         "-H",
         "Authorization: private",
