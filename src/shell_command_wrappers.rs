@@ -69,6 +69,7 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                         words: vec!["cd".into(), directory],
                         dynamic_words: command.dynamic_words.clone(),
                         scope: command.scope.clone(),
+                        deferred: command.deferred,
                     });
                     at += 1;
                     continue;
@@ -102,6 +103,7 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                             words: vec!["cd".into(), directory.clone()],
                             dynamic_words: command.dynamic_words.clone(),
                             scope: command.scope.clone(),
+                            deferred: command.deferred,
                         });
                         at += 2;
                         continue;
@@ -260,6 +262,7 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 scope.extend(child.scope);
                 child.scope = scope;
                 child.text = command.text.clone();
+                child.deferred |= command.deferred;
                 out.commands.push(child);
             }
         }
