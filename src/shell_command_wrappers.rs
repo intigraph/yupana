@@ -64,12 +64,14 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 if let Some(directory) = attached_directory {
                     let directory = directory.to_owned();
                     command.scope.extend([usize::MAX - 1, out.commands.len()]);
+                    command.source_span = None;
                     out.commands.push(Command {
                         text: command.text.clone(),
                         words: vec!["cd".into(), directory],
                         dynamic_words: command.dynamic_words.clone(),
                         scope: command.scope.clone(),
                         deferred: command.deferred,
+                        source_span: None,
                     });
                     at += 1;
                     continue;
@@ -98,12 +100,14 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 {
                     if let Some(directory) = command.words.get(at + 1) {
                         command.scope.extend([usize::MAX - 1, out.commands.len()]);
+                        command.source_span = None;
                         out.commands.push(Command {
                             text: command.text.clone(),
                             words: vec!["cd".into(), directory.clone()],
                             dynamic_words: command.dynamic_words.clone(),
                             scope: command.scope.clone(),
                             deferred: command.deferred,
+                            source_span: None,
                         });
                         at += 2;
                         continue;
@@ -263,6 +267,7 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 child.scope = scope;
                 child.text = command.text.clone();
                 child.deferred |= command.deferred;
+                child.source_span = None;
                 out.commands.push(child);
             }
         }

@@ -1,10 +1,8 @@
 //! Decode option positions without interpreting option values as more flags.
 
-use std::collections::BTreeMap;
-
 pub(super) struct Options<'a> {
     pub operands: Vec<&'a str>,
-    pub values: BTreeMap<&'a str, &'a str>,
+    pub values: Vec<(&'a str, &'a str)>,
 }
 
 pub(super) fn parse<'a>(
@@ -14,7 +12,7 @@ pub(super) fn parse<'a>(
 ) -> Option<Options<'a>> {
     let mut result = Options {
         operands: Vec::new(),
-        values: BTreeMap::new(),
+        values: Vec::new(),
     };
     let mut index = 0;
     while let Some(word) = words.get(index) {
@@ -28,10 +26,10 @@ pub(super) fn parse<'a>(
             if !valued.contains(&key) {
                 return None;
             }
-            result.values.insert(key, value);
+            result.values.push((key, value));
         } else if valued.contains(word) {
             index += 1;
-            result.values.insert(word, words.get(index)?);
+            result.values.push((word, words.get(index)?));
         } else if !switches.contains(word) {
             return None;
         }
@@ -42,6 +40,9 @@ pub(super) fn parse<'a>(
 
 impl Options<'_> {
     pub fn value(&self, flags: &[&str]) -> Option<&str> {
-        flags.iter().find_map(|key| self.values.get(key).copied())
+        self.values
+            .iter()
+            .rev()
+            .find_map(|(key, value)| flags.contains(key).then_some(*value))
     }
 }

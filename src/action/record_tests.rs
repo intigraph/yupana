@@ -158,9 +158,100 @@ fn literal_cd_resolves_the_named_remote_without_leaking_from_a_subshell() {
         .collect();
     assert_eq!(pushes[0].args.as_ref().unwrap()["repo"], "inner");
     assert_eq!(pushes[0].args.as_ref().unwrap()["git_ref"], "main");
-    assert_eq!(pushes[1].args.as_ref().unwrap()["repo"], "outer");
+    assert!(!pushes[1].is_known());
     assert_eq!(pushes[1].args.as_ref().unwrap()["git_ref"], "topic");
     let rows = resolve_records_at("git -C inner push origin topic:release", temp.path());
     assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "inner");
     assert_eq!(rows[0].args.as_ref().unwrap()["git_ref"], "release");
+}
+
+#[test]
+fn conditional_cd_tracks_success_failure_and_unknown_joins() {
+    let temp = tempfile::tempdir().unwrap();
+    for repo in ["root", "root/outer", "root/inner"] {
+        let path = temp.path().join(repo);
+        std::fs::create_dir_all(&path).unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(&path)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                &format!(
+                    "https://forge.example/owner/{}.git",
+                    repo.rsplit('/').next().unwrap()
+                )
+            ])
+            .status()
+            .unwrap()
+            .success());
+    }
+    let root = temp.path().join("root");
+    for (command, expected) in [
+        ("cd /nonexistent || gh pr close 17", Some("root")),
+        ("cd outer && git push origin main", Some("outer")),
+        ("cd outer || cd inner; git push origin main", None),
+        ("cd outer && cd inner; git push origin main", None),
+        (
+            "if test -d outer; then cd outer; fi; git push origin main",
+            None,
+        ),
+        ("(cd outer); git push origin main", Some("root")),
+        ("cd outer | cat; git push origin main", Some("root")),
+    ] {
+        let rows = resolve_records_at(command, &root);
+        let action = rows.last().unwrap();
+        assert_eq!(
+            action
+                .args
+                .as_ref()
+                .and_then(|args| args.get("repo"))
+                .map(String::as_str),
+            expected,
+            "{command}"
+        );
+    }
+    let rows = resolve_records_at(
+        "cd outer || cd inner; gh pr close 17 --repo explicit/project",
+        &root,
+    );
+    assert_eq!(
+        rows.last().unwrap().args.as_ref().unwrap()["repo"],
+        "explicit/project"
+    );
+}
+
+#[test]
+fn method_aliases_obey_last_occurrence_in_either_order() {
+    for (first, last) in [("-X", "--request"), ("--request", "-X")] {
+        for (earlier, final_method) in [("POST", "GET"), ("GET", "POST")] {
+            let words = [
+                first,
+                earlier,
+                last,
+                final_method,
+                "https://store.example/update",
+            ];
+            let action = mutations::http("curl", &words, Some("https://store.example"));
+            assert_eq!(action.is_some(), final_method == "POST", "{words:?}");
+        }
+    }
+    for (first, last) in [("-X", "--method"), ("--method", "-X")] {
+        for (earlier, final_method) in [("POST", "GET"), ("GET", "POST")] {
+            let command =
+                format!("gh api repos/owner/project/pulls {first} {earlier} {last} {final_method}");
+            assert_eq!(
+                resolve_records(&command)[0].is_known(),
+                final_method == "POST",
+                "{command}"
+            );
+        }
+    }
 }
