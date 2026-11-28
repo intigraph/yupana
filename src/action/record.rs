@@ -16,29 +16,12 @@ pub fn resolve_records(source: &str) -> Vec<Action> {
 pub fn resolve_records_at(source: &str, root: &std::path::Path) -> Vec<Action> {
     let parsed = crate::shell_command::parse(source);
     let mut actions = Vec::new();
-    let mut directories = std::collections::BTreeMap::new();
-    directories.insert(Vec::<usize>::new(), Some(root.to_path_buf()));
+    let directories = directory_flow::contexts(source, root);
     for command in parsed.commands {
-        let mut scope = command.scope.clone();
-        let directory = loop {
-            if let Some(directory) = directories.get(&scope) {
-                break directory.clone();
-            }
-            if scope.pop().is_none() {
-                break None;
-            }
-        };
-        if command.words.first().is_some_and(|word| word == "cd") && !command.deferred {
-            let next = if command.dynamic_words.is_empty()
-                && command.words.len() == 2
-                && !command.words[1].starts_with(['-', '~'])
-            {
-                directory.as_ref().map(|root| root.join(&command.words[1]))
-            } else {
-                None
-            };
-            directories.insert(command.scope.clone(), next);
-        }
+        let directory = command
+            .source_span
+            .and_then(|span| directories.get(&span).cloned())
+            .flatten();
         if command.deferred || !command.dynamic_words.is_empty() {
             actions.push(Action::unknown());
             continue;
@@ -133,6 +116,9 @@ pub fn resolve_records_at(source: &str, root: &std::path::Path) -> Vec<Action> {
 
 #[path = "mutations.rs"]
 mod mutations;
+
+#[path = "directory_flow.rs"]
+mod directory_flow;
 
 fn git_directory(
     words: &[&str],

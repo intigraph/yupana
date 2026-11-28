@@ -16,6 +16,8 @@ pub(crate) struct Command {
     /// A function definition is syntax evidence for guards, not an execution
     /// attempt for traces. Consumers choose how to handle this distinction.
     pub deferred: bool,
+    /// Position in the original source. Expanded shell code has no such span.
+    pub source_span: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Default)]
@@ -95,6 +97,7 @@ fn visit(node: Node<'_>, bytes: &[u8], scope: &[usize], deferred: bool, result: 
             dynamic_words,
             scope: nested.clone(),
             deferred,
+            source_span: Some((node.start_byte(), node.end_byte())),
         };
         // Keep dynamic names in execution order as opaque words. Consumers may
         // recognize evidence without claiming to know their expanded value.
