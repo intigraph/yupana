@@ -52,7 +52,7 @@ fn owner_wire_requires_status_and_never_uses_legacy_or_seals_success() {
                             if e.kind() == std::io::ErrorKind::WouldBlock
                                 && std::time::Instant::now() < deadline =>
                         {
-                            std::thread::sleep(std::time::Duration::from_millis(5))
+                            std::thread::sleep(std::time::Duration::from_millis(5));
                         }
                         Err(e) => panic!("missing expected owner request: {e}"),
                     }
