@@ -108,6 +108,7 @@ fn a_projection(endpoint: &str, written_at: u64) -> CachedProjection {
         tripwires: Vec::new(),
         memory_policies: Vec::new(),
         hold_policies: Vec::new(),
+        poll_policies: Vec::new(),
         trajectory_policies: None,
         admission_policies: None,
         landing_policies: None,
