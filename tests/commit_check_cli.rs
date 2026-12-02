@@ -27,10 +27,14 @@ fn policy(tier: &str) -> Vec<Value> {
 fn server(tier: Option<&str>) -> (String, std::thread::JoinHandle<()>) {
     let replies = match tier {
         Some(tier) => vec![
+            json!({"results":{"bindings":[]}}), // aegis-04g: the TextRule subclass closure read
             json!({"results":{"bindings":[{"s":{"type":"uri","value":"https://example.org/scheduler-policy"}}]}}),
             json!({"results":{"bindings":policy(tier)}}),
         ],
-        None => vec![json!({"results":{"bindings":[]}})],
+        None => vec![
+            json!({"results":{"bindings":[]}}), // aegis-04g: the TextRule subclass closure read
+            json!({"results":{"bindings":[]}}),
+        ],
     };
     server_replies(replies)
 }
@@ -373,6 +377,7 @@ fn actual_cli_exception_is_bound_to_derived_repo_path_and_open_lifetime() {
         .unwrap();
         std::fs::set_permissions(&reader, std::fs::Permissions::from_mode(0o755)).unwrap();
         let (endpoint, thread) = server_replies(vec![
+            json!({"results":{"bindings":[]}}), // aegis-04g: the TextRule subclass closure read
             json!({"results":{"bindings":[{"s":{"type":"uri","value":"https://example.org/scheduler-policy"}}]}}),
             json!({"results":{"bindings":policy("block")}}),
             json!({"results":{"bindings":[{"repo":{"type":"uri","value":format!("https://example.org/repos/{repository}")}}]}}),
