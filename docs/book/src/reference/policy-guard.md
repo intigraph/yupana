@@ -489,8 +489,18 @@ than `0`/`1` counts as UNKNOWN, and the build is refused. That includes a fleet
 that still writes only the unlabelled `aegis_quiet_time_hold_active` gauge, so
 mint the policy only after the per-effect gauge ships. **The policy fails open:**
 a failed projection is a loud notice, the same as the memory arm. The deployment
-mode is the ceiling here too. A hard policy denies only under `mode =
-"enforce"`; under `advise` it emits a system message and a `hold_policy` metric.
+mode supplies the default. Without a per-policy override, a hard policy denies
+only under `mode = "enforce"`; under `advise` it emits a system message and a
+`hold_policy` metric.
+For quiet-time hold policies, optional `aegis:enforcementTier` selects enforcement
+per policy: `block` lets a hard or escalation hold deny under global `advise`,
+and `warn` keeps that hold advisory even under global `enforce`. If omitted,
+the hold follows the global mode as before. Global `off` still disables the
+guard; soft constraints and effects `allow`, `warn`, or `record` never block.
+This override applies only to the hold policy carrying it, so memory-headroom
+and edit policies keep their existing global-mode behavior. Set the hold's
+tier to `warn` to roll back enforcement without changing other policies.
+
 The hook projects policy only for commands that contain a known build word
 (`cargo`, `just`, `make`, `go`, `npm`, `docker` and similar), so a policy that
 selects anything else needs that list widened too.
