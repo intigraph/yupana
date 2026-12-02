@@ -621,6 +621,7 @@ fn stub_quipu(serve: usize) -> String {
             // tests caught the landing plane's arrival rather than passing
             // over it — keep it that way.
             let body = if request.contains("aegis:TextRule")
+                || request.contains("/ontology/TextRule>")
                 || request.contains("candidateSource")
                 || request.contains("?selector ?predicate")
                 || request.contains("aegis:MemoryHeavyCommand")
@@ -769,14 +770,15 @@ fn no_cache_and_no_quipu_fails_open_rather_than_serving_an_empty_catalogue() {
 fn a_successful_refresh_persists_the_projection_for_the_next_process() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("projection.json");
-    // Eight requests per refresh: the structural catalogue, the text rules,
+    // Ten requests per refresh: the structural catalogue, the text-rule class
+    // closure and its exact-class members (aegis-04g), the
     // the grounded-predicate catalogue, the tripwire catalogue, the
     // memory-policy catalogue, LANDING, session trajectories and admission. (An empty grounded
     // catalogue asks for no grounding set — a further request would hang the
     // refresh here.) This count is an assertion, not a fixture detail: adding
     // a plane without updating it fails these tests, which is how a silently
     // half-projected registry gets caught.
-    let endpoint = stub_quipu(9);
+    let endpoint = stub_quipu(10);
 
     let mut registry = ProjectionRegistry::new(&endpoint);
     assert_eq!(
@@ -808,8 +810,8 @@ fn an_out_of_band_refresh_always_contacts_quipu_and_advances_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("projection.json");
     seed_cache(&cache, "http://old-endpoint.invalid", 1_000);
-    // Eight requests per refresh — see the sibling test for the enumeration.
-    let endpoint = stub_quipu(9);
+    // Ten requests per refresh — see the sibling test for the enumeration.
+    let endpoint = stub_quipu(10);
 
     let mut registry = ProjectionRegistry::new(&endpoint);
     registry
