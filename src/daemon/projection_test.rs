@@ -25,6 +25,7 @@ fn seed(path: &std::path::Path, endpoint: &str, written_at: u64) {
             tripwires: Vec::new(),
             memory_policies: Vec::new(),
             hold_policies: Vec::new(),
+            poll_policies: Vec::new(),
             landing_policies: None,
             grounded_rules: Vec::new(),
             grounding: None,

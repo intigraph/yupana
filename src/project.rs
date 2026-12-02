@@ -5,6 +5,7 @@ use crate::rules::Rule;
 use crate::textrules::TextRule;
 use crate::types::Freshness;
 mod cache_install;
+mod overclaims;
 mod post_error;
 mod text_fetch;
 
@@ -205,6 +206,7 @@ pub struct ProjectionRegistry {
     pub(crate) tripwires: Vec<crate::project_tripwire::ProjectedTripwire>,
     pub(crate) memory_policies: Vec<crate::project_memory::MemoryPolicy>,
     pub(crate) hold_policies: Vec<crate::project_hold::HoldPolicy>,
+    pub(crate) poll_policies: Vec<crate::project_poll::PollPolicy>,
     pub(crate) trajectory_policies: Option<Vec<crate::project_trajectory::TrajectoryPolicy>>,
     pub(crate) admission_policies: Option<Vec<crate::project_admission::ProjectedAdmission>>,
     /// Last-known governed LANDING policies — which repositories declare who
@@ -274,6 +276,7 @@ impl ProjectionRegistry {
             tripwires: Vec::new(),
             memory_policies: Vec::new(),
             hold_policies: Vec::new(),
+            poll_policies: Vec::new(),
             trajectory_policies: None,
             admission_policies: None,
             landing_policies: None,
@@ -330,16 +333,16 @@ impl ProjectionRegistry {
                 Ok(text_rules),
                 Ok(grounded_rules),
                 Ok(tripwires),
-                Ok((memory_policies, hold_policies)),
+                Ok(command_policies),
                 Ok(landing_policies),
                 Ok(trajectory_policies),
                 Ok(admission_policies),
             ) => {
-                report_overclaims(&policies);
+                overclaims::report_overclaims(&policies);
                 self.policies = policies;
                 self.text_rules = text_rules;
                 self.tripwires = tripwires;
-                (self.memory_policies, self.hold_policies) = (memory_policies, hold_policies);
+                (self.memory_policies, self.hold_policies, self.poll_policies) = command_policies;
                 self.landing_policies = Some(landing_policies);
                 self.trajectory_policies = Some(trajectory_policies);
                 self.admission_policies = Some(admission_policies);
@@ -452,37 +455,6 @@ impl ProjectionRegistry {
         self.text_rules = text_rules;
         self.freshness = Freshness::Fresh;
     }
-}
-
-/// Report every policy claiming a hosting layer stronger than the one that will
-/// evaluate it (SARC I6, `H-SARC-I6`).
-///
-/// A LOUD FAIL-OPEN: the mismatch is recorded and the policy is projected
-/// anyway. Refusing to project it would disable a rule that does still work —
-/// trading a documentation defect for an enforcement gap, which is the worse of
-/// the two by a wide margin. The rule then evaluates at the layer that is real,
-/// and the trace records that layer, so the audit checker verifies the claim
-/// against the record instead of taking the claim.
-fn report_overclaims(policies: &[ProjectedPolicy]) {
-    let claims: Vec<(String, Option<crate::hosting::HostingLayer>)> = policies
-        .iter()
-        .map(|p| (p.rule.name.clone(), p.hosted_at_layer))
-        .collect();
-    let notices = crate::hosting::audit_projection(&claims, crate::hosting::YUPANA_HOSTS_AT);
-    if notices.is_empty() {
-        return;
-    }
-    crate::metrics::emit(
-        "hosting_overclaim",
-        &[
-            (
-                "actual_layer",
-                crate::hosting::YUPANA_HOSTS_AT.as_str().into(),
-            ),
-            ("count", (notices.len() as u64).into()),
-            ("notices", notices.into()),
-        ],
-    );
 }
 
 /// Fetch and decode quipu's structural policies over HTTP.

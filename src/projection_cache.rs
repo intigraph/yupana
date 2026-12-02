@@ -91,6 +91,10 @@ pub struct CachedProjection {
     /// an empty set: it never held one, and the next refresh fills it.
     #[serde(default)]
     pub hold_policies: Vec<crate::project_hold::HoldPolicy>,
+    /// Last-known status-poll policies (aegis-0zz3). A cache predating the
+    /// plane restores an empty set: it never held one.
+    #[serde(default)]
+    pub poll_policies: Vec<crate::project_poll::PollPolicy>,
     /// None distinguishes pre-channel caches from a queried empty catalogue.
     #[serde(default)]
     pub trajectory_policies: Option<Vec<crate::project_trajectory::TrajectoryPolicy>>,

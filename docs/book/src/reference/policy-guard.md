@@ -505,6 +505,34 @@ The hook projects policy only for commands that contain a known build word
 (`cargo`, `just`, `make`, `go`, `npm`, `docker` and similar), so a policy that
 selects anything else needs that list widened too.
 
+### Governed status-poll policy
+
+Operator directive, 2026-12-02 (aegis-0zz3): crew must not wait on GitHub PR,
+check or run status in a background task, a watch, or a sleep loop. A
+one-shot status read is fine. The landing goes to pinned auto-merge
+(`gh pr merge N --auto --squash --match-head-commit SHA`) or to an ephemeral
+job, and the agent takes its next item.
+
+A Policy aimed at `aegis:StatusPollCommand` holds all the tunable data: a
+live `bash-command` Selector and one or more exact regex Predicates, ALL of
+which must match. The regex engine has no lookahead, so "a loop that reads
+status and sleeps" is three predicates. Optional data:
+
+| Property | Meaning |
+|---|---|
+| `aegis:backgroundOnly "true"` | Select the command only when the harness runs it as a background task (`tool_input.run_in_background`). |
+| `aegis:exemptAgentPrefix` | Never apply to an agent whose `SHANTY_AGENT` starts with this prefix, for example `eph-`: ephemeral jobs are the sanctioned waiters. |
+| `aegis:retryAdvice` | The governed "do this instead" text. A default naming auto-merge and ephemeral jobs is rendered when absent. |
+| `aegis:enforcementTier` | `warn` never blocks; `block` enforces even under `advise`. Absent means the ambient mode. |
+
+Predicates are matched against the command with heredoc BODIES removed, so a
+message that mentions `gh run watch` is not a wait. An unterminated heredoc is
+treated as a mis-parse and the whole text is matched. Only commands that
+contain a `gh` word pay for the projection. Staging is data: born
+`enforcementTier "warn"`, then promoted to `block` by a graph write after the
+advisory soak, with no Yupana rebuild. A missing or failed projection is loud
+fail-open, and `mode = "off"` silences the arm entirely.
+
 ### Quipu-backed disk-impact advisory
 
 The pre-Bash hook also learns the disk cost of commands that commonly create

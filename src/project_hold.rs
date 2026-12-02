@@ -119,13 +119,19 @@ pub fn fetch_hold_policies(endpoint: &str) -> Result<Vec<HoldPolicy>> {
     decode_hold_policies(&crate::project::query(endpoint, HOLD_POLICY_QUERY)?)
 }
 
-/// Both command-policy catalogues the pre-bash arms read, one sync for both.
-pub fn fetch_command_policies(
-    endpoint: &str,
-) -> Result<(Vec<crate::project_memory::MemoryPolicy>, Vec<HoldPolicy>)> {
+/// Every command-policy catalogue the pre-bash arms read, one sync for all.
+pub type CommandPolicies = (
+    Vec<crate::project_memory::MemoryPolicy>,
+    Vec<HoldPolicy>,
+    Vec<crate::project_poll::PollPolicy>,
+);
+
+/// Every command-policy catalogue the pre-bash arms read, one sync for all.
+pub fn fetch_command_policies(endpoint: &str) -> Result<CommandPolicies> {
     Ok((
         crate::project_memory::fetch_memory_policies(endpoint)?,
         fetch_hold_policies(endpoint)?,
+        crate::project_poll::fetch_poll_policies(endpoint)?,
     ))
 }
 
