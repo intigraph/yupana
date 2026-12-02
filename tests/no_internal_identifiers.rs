@@ -277,6 +277,9 @@ fn the_ontology_namespace_allowance_is_still_needed_and_still_bounded() {
         // memory-heavy, so its SPARQL uses the same deployed vocabulary as
         // the other project query surfaces.
         "src/project_memory.rs",
+        // The status-poll catalogue (aegis-0zz3) selects aegis:StatusPollCommand
+        // policies with the same deployed vocabulary as the memory and hold planes.
+        "src/project_poll.rs",
         // Trajectory policy reads and its importable declaration must name the
         // same governed Policy/Selector/Predicate vocabulary as the catalogue.
         "src/project_trajectory.rs",
