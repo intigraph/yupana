@@ -14,6 +14,7 @@ fn policy() -> HoldPolicy {
         max_age_secs: 300,
         retry: Some("retry after media stops plus lift_delay (`st fleet hold all --status` exits 0)".into()),
         effect: "deny".into(),
+        tier: None,
         class: crate::constraint::ConstraintClass::Hard,
         verification_point: crate::constraint::VerificationPoint::Pag,
         rationale: None,
@@ -113,4 +114,25 @@ fn routing_superset_covers_declared_heavy_commands() {
     assert!(might_be_heavy_build("just test"));
     assert!(!might_be_heavy_build("git status"));
     assert!(!might_be_heavy_build("echo cargo_notes"));
+}
+
+#[test]
+fn block_tier_refuses_in_advise_only_while_held_or_unknown() {
+    let mut p = policy();
+    p.tier = Some(crate::textrules::TextTier::Block);
+    let policies = [p];
+    for signal in [Signal::Held, Signal::Unknown("unreadable".into())] {
+        assert!(matches!(
+            evaluate(&policies, "cargo build", |_| signal.clone(), Mode::Advise),
+            Outcome::Deny(m) if m.contains("media build hold")
+        ));
+    }
+    assert_eq!(
+        evaluate(&policies, "cargo build", |_| Signal::Clear, Mode::Advise),
+        Outcome::Allow
+    );
+    assert_eq!(
+        evaluate(&policies, "st agent spawn", |_| Signal::Held, Mode::Advise),
+        Outcome::Allow
+    );
 }

@@ -11,7 +11,8 @@
 //! a build that slips through during playback is the outage this exists to
 //! prevent. A missing or failed policy projection is loud fail-open, exactly
 //! like the memory arm: no governed rule means no rule. The deployment mode
-//! stays the ceiling, so a hard policy denies only under `enforce`.
+//! stays the default; an explicit governed enforcementTier may enforce one
+//! hold under `advise`, while `off` always disables this arm.
 
 use crate::hook::pre_edit::Outcome;
 #[cfg(feature = "quipu")]

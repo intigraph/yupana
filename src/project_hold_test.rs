@@ -51,6 +51,7 @@ fn malformed_policy_data_is_refused_not_guessed() {
         ("pattern", "(unclosed"),
         ("matchType", "may-match"),
         ("verificationPoint", "CAG"),
+        ("tier", "enforce"),
     ] {
         assert!(
             decode_hold_policies(&body(&[row(&[bad])])).is_err(),
@@ -65,4 +66,45 @@ fn conflicting_rows_for_one_policy_are_an_error() {
     assert!(decode_hold_policies(&body(&rows)).is_err());
     let same = [row(&[]), row(&[])];
     assert_eq!(decode_hold_policies(&body(&same)).unwrap().len(), 1);
+    let tiers = [row(&[("tier", "block")]), row(&[("tier", "warn")])];
+    assert!(decode_hold_policies(&body(&tiers)).is_err());
+}
+
+#[test]
+fn governed_tiers_control_only_the_selected_hold() {
+    let policies = decode_hold_policies(&body(&[
+        row(&[("policy", "http://example/block"), ("tier", "block")]),
+        row(&[("policy", "http://example/warn"), ("tier", "warn")]),
+        row(&[("policy", "http://example/ambient")]),
+    ]))
+    .unwrap();
+    assert!(policies[0].blocks(Mode::Advise));
+    assert!(policies[0].blocks(Mode::Enforce));
+    assert!(!policies[0].blocks(Mode::Off));
+    assert!(!policies[1].blocks(Mode::Advise));
+    assert!(!policies[1].blocks(Mode::Enforce));
+    assert!(!policies[2].blocks(Mode::Advise));
+    assert!(policies[2].blocks(Mode::Enforce));
+
+    let mut block = policies[0].clone();
+    block.class = ConstraintClass::Soft;
+    assert!(!block.blocks(Mode::Advise));
+    block.class = ConstraintClass::Hard;
+    for effect in ["allow", "warn", "record"] {
+        block.effect = effect.into();
+        assert!(!block.blocks(Mode::Advise));
+    }
+}
+
+#[test]
+fn cached_holds_keep_tier_and_old_caches_use_ambient_mode() {
+    let p = decode_hold_policies(&body(&[row(&[("tier", "block")])]))
+        .unwrap()
+        .remove(0);
+    let mut cached = serde_json::to_value(&p).unwrap();
+    let restored: HoldPolicy = serde_json::from_value(cached.clone()).unwrap();
+    assert!(restored.blocks(Mode::Advise));
+    cached.as_object_mut().unwrap().remove("tier");
+    let legacy: HoldPolicy = serde_json::from_value(cached).unwrap();
+    assert!(!legacy.blocks(Mode::Advise));
 }

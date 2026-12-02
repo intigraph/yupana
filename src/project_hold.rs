@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::constraint::{ConstraintClass, VerificationPoint};
 use crate::errors::{Error, Result};
 use crate::policy::Mode;
+use crate::textrules::TextTier;
 
 /// The only operating-point kind this plane evaluates.
 pub const HOLD_KIND: &str = "quiet_time_hold";
@@ -28,7 +29,7 @@ pub const HOLD_POLICY_QUERY: &str = "\
 PREFIX aegis: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?policy ?label ?pattern ?matchType ?effect ?constraintClass
-       ?verificationPoint ?kind ?series ?signal ?maxAge ?retry ?rationale WHERE {
+       ?verificationPoint ?kind ?series ?signal ?maxAge ?retry ?rationale ?tier WHERE {
   ?policy a aegis:Policy ;
           aegis:targets \"aegis:HeavyBuildCommand\" ;
           aegis:boundary \"action\" ;
@@ -50,6 +51,7 @@ SELECT ?policy ?label ?pattern ?matchType ?effect ?constraintClass
   OPTIONAL { ?operatingPoint aegis:retryAdvice ?retry }
   OPTIONAL { ?policy rdfs:label ?label }
   OPTIONAL { ?policy rdfs:comment ?rationale }
+  OPTIONAL { ?policy aegis:enforcementTier ?tier }
 }";
 
 /// One quiet-time build-hold rule, fully decoded and validated.
@@ -72,6 +74,10 @@ pub struct HoldPolicy {
     pub retry: Option<String>,
     /// Governed response when the hold is active.
     pub effect: String,
+    /// Optional per-policy enforcement. Absent means use the ambient mode;
+    /// block enforces even under advise, warn never blocks. Off stays off.
+    #[serde(default)]
+    pub tier: Option<TextTier>,
     /// Constraint class, independent of response.
     pub class: ConstraintClass,
     /// The point where the graph says this policy runs.
@@ -98,6 +104,12 @@ impl HoldPolicy {
     /// Whether the policy may block under the deployment's ambient mode.
     #[must_use]
     pub fn blocks(&self, mode: Mode) -> bool {
+        let mode = match (mode, self.tier) {
+            (Mode::Off, _) => Mode::Off,
+            (_, Some(TextTier::Block)) => Mode::Enforce,
+            (_, Some(TextTier::Warn)) => Mode::Advise,
+            (mode, None) => mode,
+        };
         self.class.blocks(mode) && !matches!(self.effect.as_str(), "warn" | "record" | "allow")
     }
 }
@@ -182,6 +194,12 @@ fn decode_row(i: usize, row: &serde_json::Value) -> Result<HoldPolicy> {
     if verification_point != VerificationPoint::Pag {
         return Err(bad("is evaluated by pre-bash and must declare PAG".into()));
     }
+    let tier = match get("tier").as_deref() {
+        None => None,
+        Some("block") => Some(TextTier::Block),
+        Some("warn") => Some(TextTier::Warn),
+        Some(other) => return Err(bad(format!("has unknown enforcementTier `{other}`"))),
+    };
     Ok(HoldPolicy {
         label: get("label")
             .unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id.as_str()).to_string()),
@@ -191,6 +209,7 @@ fn decode_row(i: usize, row: &serde_json::Value) -> Result<HoldPolicy> {
         max_age_secs,
         retry: get("retry"),
         effect: required("effect")?,
+        tier,
         class,
         verification_point,
         rationale: get("rationale"),
