@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- *(projection)* Read text-rule membership from the class side (#258)([e2e09cb](https://github.com/scbrown/yupana/commit/e2e09cb5911ab9d5cc1e03bf90154c8c8d1dc46e))
 - *(projection)* Read text-rule membership from the class side (#262)([dbdf333](https://github.com/scbrown/yupana/commit/dbdf33370c438c197b259d630cab0e3e56554775))
 
 ### Reverted
