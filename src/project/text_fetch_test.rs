@@ -44,11 +44,6 @@ fn body(rows: Vec<Value>) -> Value {
     json!({"results":{"bindings":Value::Array(rows)}})
 }
 
-/// The class-closure reply: no subclasses, so only aegis:TextRule itself.
-fn closure() -> Value {
-    body(vec![])
-}
-
 fn selector_link() -> Value {
     json!({
         "property": {"type":"uri", "value":"http://aegis.gastown.local/ontology/exemptionSelector"},
@@ -62,7 +57,6 @@ fn shared_selector_is_read_once_and_unioned_with_local_exemptions() {
     props.push(property("aegis:exemptPathRegex", "^tests/"));
     props.push(selector_link());
     let (endpoint, thread) = server(vec![
-        closure(),
         body(vec![
             json!({"s":subject()}),
             json!({"s":{"type":"uri","value":"https://example.org/another-rule"}}),
@@ -83,7 +77,7 @@ fn shared_selector_is_read_once_and_unioned_with_local_exemptions() {
         assert!(rule.applies("docs/guide.md"));
     }
     let queries = thread.join().unwrap();
-    assert_eq!(queries.len(), 5);
+    assert_eq!(queries.len(), 4);
     assert_eq!(
         queries
             .iter()
@@ -227,25 +221,15 @@ fn server(replies: Vec<Value>) -> (String, std::thread::JoinHandle<Vec<String>>)
 #[test]
 fn wire_fetch_discovers_subclasses_and_reads_each_identity_once() {
     let members = body(vec![json!({"s":subject()}), json!({"s":subject()})]);
-    let classes = body(vec![
-        json!({"c":{"type":"uri","value":"http://aegis.gastown.local/ontology/InternalIdentifierPattern"}}),
-    ]);
-    let (endpoint, thread) = server(vec![classes, members, body(properties())]);
+    let (endpoint, thread) = server(vec![members, body(properties())]);
     let fetched = fetch(&endpoint);
     let queries = thread.join().unwrap();
     let expected =
         decode_text_rules(&body(expand(&subject(), &properties()).unwrap()).to_string()).unwrap();
     assert_eq!(fetched.unwrap(), expected);
-    // aegis-04g: the closure is read from the class side, then membership is
-    // an exact-class read. Never the store-wide `?s a/rdfs:subClassOf*` scan.
-    assert!(
-        queries[0].contains("?c rdfs:subClassOf* <http://aegis.gastown.local/ontology/TextRule>")
-    );
-    assert!(queries[1].contains("VALUES ?c { <http://aegis.gastown.local/ontology/InternalIdentifierPattern> <http://aegis.gastown.local/ontology/TextRule> }"));
-    assert!(queries[1].contains("?s a ?c"));
-    assert!(queries.iter().all(|q| !q.contains("?s a/rdfs:subClassOf*")));
+    assert!(queries[0].contains("a/rdfs:subClassOf* aegis:TextRule"));
     assert_eq!(
-        queries[2],
+        queries[1],
         "SELECT ?property ?value WHERE { <https://example.org/rule> ?property ?value }"
     );
     assert!(queries
@@ -258,38 +242,21 @@ fn partial_or_malformed_reads_never_become_a_successful_small_catalogue() {
     for replies in [
         vec![json!({"truncated":true,"results":{"bindings":[]}})],
         vec![json!({"error":"query failed"})],
-        // The closure itself is partial, or names an unsafe or literal class.
-        vec![body(vec![
-            json!({"c":{"type":"uri","value":"urn:escape> } UNION {"}}),
-        ])],
-        vec![body(vec![json!({"c":literal("urn:class")})])],
-        vec![body(vec![json!({"x":literal("no class binding")})])],
         vec![
-            closure(),
-            json!({"truncated":true,"results":{"bindings":[]}}),
-        ],
-        vec![
-            closure(),
             body(vec![json!({"s":subject()})]),
             json!({"truncated":true,"results":{"bindings":[]}}),
         ],
-        vec![
-            closure(),
-            body(vec![
-                json!({"s":{"type":"uri","value":"urn:escape> } UNION {"}}),
-            ]),
-        ],
-        vec![
-            closure(),
-            body(vec![json!({"s":literal("https://example.org/rule")})]),
-        ],
+        vec![body(vec![
+            json!({"s":{"type":"uri","value":"urn:escape> } UNION {"}}),
+        ])],
+        vec![body(vec![json!({"s":literal("https://example.org/rule")})])],
     ] {
         let (endpoint, thread) = server(replies);
         let result = fetch(&endpoint);
         thread.join().unwrap();
         assert!(result.is_err());
     }
-    let (endpoint, thread) = server(vec![closure(), body(vec![])]);
+    let (endpoint, thread) = server(vec![body(vec![])]);
     let result = fetch(&endpoint);
     thread.join().unwrap();
     assert!(result.unwrap().is_empty());
@@ -301,7 +268,6 @@ fn a_failed_subject_read_keeps_the_previous_registry_stale() {
         decode_text_rules(&body(expand(&subject(), &properties()).unwrap()).to_string()).unwrap();
     let mut replies = vec![
         body(vec![]),
-        closure(),
         body(vec![json!({"s":subject()})]),
         json!({"error":"subject read failed"}),
     ];

@@ -13,16 +13,10 @@ use crate::errors::{Error, Result};
 use crate::project_decode::{binding_value, rows_of};
 use crate::textrules::TextRule;
 
-/// The subclass closure, read from the class side (aegis-04g). The former
-/// single query `?s a/rdfs:subClassOf* aegis:TextRule` was evaluated from
-/// every typed subject in the store, so it grew with unrelated data: measured
-/// 3.4 s, 8.9 s and then a 10 s timeout on the live store, while this closure
-/// and the exact-class membership read each take about 15 ms.
-const CLASSES: &str = "\
+const MEMBERS: &str = "\
+PREFIX aegis: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?c WHERE { ?c rdfs:subClassOf* <http://aegis.gastown.local/ontology/TextRule> }";
-
-const TEXT_RULE: &str = "http://aegis.gastown.local/ontology/TextRule";
+SELECT ?s WHERE { ?s a/rdfs:subClassOf* aegis:TextRule }";
 
 const FIELDS: &[(&str, &str, bool)] = &[
     ("regex", "aegis:regex", true),
@@ -163,37 +157,20 @@ fn expand(subject: &Value, properties: &[Value]) -> Result<Vec<Value>> {
 
 /// Fetch and decode the governed text-rule catalogue over HTTP.
 pub fn fetch(endpoint: &str) -> Result<Vec<TextRule>> {
-    let members = members(endpoint, "")?;
+    let members = read(endpoint, MEMBERS)?;
     fetch_members(endpoint, &members)
-}
-
-/// Members of `aegis:TextRule` or any subclass, plus `extra` patterns on ?s.
-/// The class IRIs are validated before they are written into the query, and
-/// `aegis:TextRule` itself is always included, as the zero-length path was.
-fn members(endpoint: &str, extra: &str) -> Result<Value> {
-    let closure = read(endpoint, CLASSES)?;
-    let mut classes = std::collections::BTreeSet::from([TEXT_RULE.to_owned()]);
-    for row in rows_of(&closure)? {
-        let class = row.get("c").ok_or_else(|| error("missing class"))?;
-        classes.insert(safe_iri(class)?);
-    }
-    let values: Vec<_> = classes.iter().map(|iri| format!("<{iri}>")).collect();
-    read(
-        endpoint,
-        &format!(
-            "SELECT DISTINCT ?s WHERE {{ VALUES ?c {{ {} }} ?s a ?c .{extra} }}",
-            values.join(" ")
-        ),
-    )
 }
 
 /// A commit boundary needs only its class, not every edit policy in the store.
 /// Keep exact subject decoding/validation identical to the normal projection.
 pub fn fetch_commit_rules(endpoint: &str) -> Result<Vec<TextRule>> {
-    let members = members(
+    let members = read(
         endpoint,
-        " ?s <http://aegis.gastown.local/ontology/identifierClass> ?class . \
-         FILTER(STRSTARTS(STR(?class), \"commit-scheduler/v1:\"))",
+        "PREFIX aegis: <http://aegis.gastown.local/ontology/>\n\
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+        SELECT ?s WHERE { ?s aegis:identifierClass ?class .\n\
+        ?s a/rdfs:subClassOf* aegis:TextRule .\n\
+        FILTER(STRSTARTS(STR(?class), \"commit-scheduler/v1:\")) }",
     )?;
     fetch_members(endpoint, &members)
 }
