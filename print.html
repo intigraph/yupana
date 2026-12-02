@@ -2814,6 +2814,30 @@ tier to <code>warn</code> to roll back enforcement without changing other polici
 <p>The hook projects policy only for commands that contain a known build word
 (<code>cargo</code>, <code>just</code>, <code>make</code>, <code>go</code>, <code>npm</code>, <code>docker</code> and similar), so a policy that
 selects anything else needs that list widened too.</p>
+<h3 id="governed-status-poll-policy"><a class="header" href="#governed-status-poll-policy">Governed status-poll policy</a></h3>
+<p>Operator directive, 2026-12-02 (aegis-0zz3): crew must not wait on GitHub PR,
+check or run status in a background task, a watch, or a sleep loop. A
+one-shot status read is fine. The landing goes to pinned auto-merge
+(<code>gh pr merge N --auto --squash --match-head-commit SHA</code>) or to an ephemeral
+job, and the agent takes its next item.</p>
+<p>A Policy aimed at <code>aegis:StatusPollCommand</code> holds all the tunable data: a
+live <code>bash-command</code> Selector and one or more exact regex Predicates, ALL of
+which must match. The regex engine has no lookahead, so "a loop that reads
+status and sleeps" is three predicates. Optional data:</p>
+<div class="table-wrapper"><table><thead><tr><th>Property</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>aegis:backgroundOnly "true"</code></td><td>Select the command only when the harness runs it as a background task (<code>tool_input.run_in_background</code>).</td></tr>
+<tr><td><code>aegis:exemptAgentPrefix</code></td><td>Never apply to an agent whose <code>SHANTY_AGENT</code> starts with this prefix, for example <code>eph-</code>: ephemeral jobs are the sanctioned waiters.</td></tr>
+<tr><td><code>aegis:retryAdvice</code></td><td>The governed "do this instead" text. A default naming auto-merge and ephemeral jobs is rendered when absent.</td></tr>
+<tr><td><code>aegis:enforcementTier</code></td><td><code>warn</code> never blocks; <code>block</code> enforces even under <code>advise</code>. Absent means the ambient mode.</td></tr>
+</tbody></table>
+</div>
+<p>Predicates are matched against the command with heredoc BODIES removed, so a
+message that mentions <code>gh run watch</code> is not a wait. An unterminated heredoc is
+treated as a mis-parse and the whole text is matched. Only commands that
+contain a <code>gh</code> word pay for the projection. Staging is data: born
+<code>enforcementTier "warn"</code>, then promoted to <code>block</code> by a graph write after the
+advisory soak, with no Yupana rebuild. A missing or failed projection is loud
+fail-open, and <code>mode = "off"</code> silences the arm entirely.</p>
 <h3 id="quipu-backed-disk-impact-advisory"><a class="header" href="#quipu-backed-disk-impact-advisory">Quipu-backed disk-impact advisory</a></h3>
 <p>The pre-Bash hook also learns the disk cost of commands that commonly create
 large artifacts (<code>cargo</code>, container builds, package managers, copy/archive
