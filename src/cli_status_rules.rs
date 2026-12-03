@@ -52,14 +52,10 @@ pub(super) struct RuleSetStatus {
     /// lands it carries a real version and this becomes the thing that version
     /// is checked against.
     pub digest: Option<String>,
-    /// How many projection attempts it took (see [`PROJECTION_ATTEMPTS`]).
+    /// Live projection attempts: zero for a fresh cache, otherwise one.
     pub attempts: usize,
-    /// Age in seconds of the DURABLE cache these rules were served from, when
-    /// the live projection failed and the cache answered instead (aegis-0upyu).
-    ///
-    /// `None` means the rules are live (or that there are none). Its presence is
-    /// what separates [`RuleSetState::Stale`] from [`RuleSetState::Degraded`]:
-    /// rules in force but unconfirmed, versus no rules at all.
+    /// Age of a served durable projection, including a fresh cache hit.
+    /// `None` means live rules, no rules, or no servable cache.
     pub cache_age_secs: Option<u64>,
 }
 
@@ -122,7 +118,7 @@ impl RuleSetStatus {
             (_, Some(_)) => RuleSetState::Degraded,
             (Some(0), None) => RuleSetState::Empty,
             (Some(_), None) => RuleSetState::Loaded,
-            // Defensive only: when the graph plane is enabled, the retry loop
+            // Defensive only: when the graph plane is enabled, the measurement
             // below always records either `projected` on success or `error` on
             // failure. Keep this loud fallback rather than pretending an
             // impossible no-result is healthy if a future refactor violates
@@ -157,77 +153,50 @@ pub(super) fn measure_rule_set(config: &YupanaConfig) -> RuleSetStatus {
             return st;
         }
         st.graph_enabled = true;
-        // The SAME path the guard takes (hook::rule_planes::governed_check), so
-        // this can never report a rule set the guard would not use.
-        for attempt in 1..=PROJECTION_ATTEMPTS {
-            st.attempts = attempt;
-            let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
-            match registry.refresh() {
-                Ok(()) => {
-                    st.text = registry.text_rules().len();
-                    st.structural = registry.policies().len();
-                    st.projected = Some(st.text + st.structural);
-                    st.digest = Some(rule_set_digest(&registry));
-                    st.error = None;
-                    break;
-                }
-                Err(e) => {
-                    st.error = Some(e.to_string());
-                    if attempt < PROJECTION_ATTEMPTS {
-                        std::thread::sleep(PROJECTION_BACKOFF);
-                    }
-                }
-            }
-        }
-        // Every live attempt failed. Ask the SAME question the guard now asks
-        // (`ProjectionRegistry::refresh_or_cached`): is there a servable cache?
-        // If there is, the guard is still enforcing, and reporting `degraded`
-        // here would tell an operator the fleet is unguarded while it is not.
-        // The live error is KEPT, because "why could we not confirm this" is
-        // the actionable half — the cache is the mitigation, not the fix.
-        if st.error.is_some() {
-            if let Some(path) = crate::projection_cache::cache_path() {
-                let now = crate::projection_cache::now_secs();
-                if let Ok(cached) = crate::projection_cache::load_servable(
-                    &path,
-                    &config.quipu.endpoint,
-                    config.quipu.projection_cache_ttl_secs,
-                    now,
-                ) {
-                    st.cache_age_secs = Some(cached.age_secs(now));
-                    st.text = cached.text_rules.len();
-                    st.structural = cached.policies.len();
-                    st.projected = Some(st.text + st.structural);
-                }
-            }
-        }
+        measure_projection(
+            &mut st,
+            config,
+            crate::projection_cache::cache_path().as_deref(),
+            crate::projection_cache::now_secs(),
+        );
     }
     st
 }
 
-/// How many times `yupana status` retries the projection before calling the plane
-/// DEGRADED — and why `status` retries when the hook deliberately does not.
-///
-/// MEASURED 2026-08-01 on this deployment: the governed text-rule query returns
-/// in 0.19s median (15 samples, max 0.35s), but quipu intermittently stalls past
-/// the guard's 2s ceiling — two spikes of 2.7s and 2.8s were caught inside one
-/// short session, and the first `yupana status` run of that session reported
-/// COULD NOT TELL purely because it landed on one.
-///
-/// The hook must NOT retry: it runs on every Edit/Write/MultiEdit across the
-/// fleet and its whole latency budget is the reason the ceiling exists. `status`
-/// is a human/`st doctor` surface off the hot path, so it can afford three tries
-/// over a couple of seconds — and it must, because this command is about to gate
-/// an exit code. A red that appears ~1 run in 10 from a transient blip is the
-/// failure mode this repo keeps writing down: a control that cries wolf gets
-/// routed around, and then the real red is invisible too.
-///
-/// Note what this does NOT do: it does not hide the flap. `attempts` is
-/// reported, so "it took three tries" is visible rather than smoothed away.
+/// Use the guard's cache contract so repeated status probes do not refresh
+/// the full catalogue on every invocation. A cold miss gets one live attempt;
+/// explicit refresh-projection remains the always-live operator probe.
 #[cfg(feature = "quipu")]
-const PROJECTION_ATTEMPTS: usize = 3;
-#[cfg(feature = "quipu")]
-const PROJECTION_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
+fn measure_projection(
+    st: &mut RuleSetStatus,
+    config: &YupanaConfig,
+    cache_path: Option<&std::path::Path>,
+    now: u64,
+) {
+    use crate::project::{ProjectionRegistry, ProjectionSource};
+    let mut registry = ProjectionRegistry::new(&config.quipu.endpoint);
+    st.attempts = 1;
+    match registry.refresh_or_cached(cache_path, config.quipu.projection_cache_ttl_secs, now) {
+        Ok(source) => {
+            match source {
+                ProjectionSource::Live => {}
+                ProjectionSource::FreshCache { age_secs } => {
+                    st.attempts = 0;
+                    st.cache_age_secs = Some(age_secs);
+                }
+                ProjectionSource::Cache { age_secs, error } => {
+                    st.cache_age_secs = Some(age_secs);
+                    st.error = Some(error);
+                }
+            }
+            st.text = registry.text_rules().len();
+            st.structural = registry.policies().len();
+            st.projected = Some(st.text + st.structural);
+            st.digest = Some(rule_set_digest(&registry));
+        }
+        Err(error) => st.error = Some(error),
+    }
+}
 
 /// A stable content digest of the projected rule set.
 ///
@@ -285,6 +254,82 @@ mod rule_set_state_test {
             digest: None,
             attempts: 1,
             cache_age_secs: cache,
+        }
+    }
+
+    fn config(endpoint: &str) -> YupanaConfig {
+        let mut config = YupanaConfig::default();
+        config.quipu.enabled = true;
+        config.quipu.endpoint = endpoint.to_owned();
+        config.quipu.projection_cache_ttl_secs = 60;
+        config
+    }
+
+    #[test]
+    fn status_burst_serves_cache_without_contacting_quipu() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let config = config(&endpoint);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projection.json");
+        let mut registry = crate::project::ProjectionRegistry::new(&endpoint);
+        registry.set_text_rules(vec![crate::textrules::TextRule {
+            name: "cached-rule".into(),
+            label: None,
+            pattern: "BLOCKED".into(),
+            tier: crate::textrules::TextTier::Block,
+            class: None,
+            exempt_path_regex: None,
+            exempt_repos: Vec::new(),
+            exempt_line_marker: None,
+            rationale: None,
+        }]);
+        crate::projection_cache::save(&path, &registry.cached_projection(1_000));
+        let before = std::fs::read(&path).unwrap();
+        for _ in 0..365 {
+            let mut st = status(None, None, None);
+            measure_projection(&mut st, &config, Some(&path), 1_030);
+            assert_eq!(st.state(), RuleSetState::Loaded);
+            assert_eq!(st.projected, Some(1));
+            assert_eq!(st.text, 1);
+            assert_eq!(st.digest, Some(rule_set_digest(&registry)));
+            assert_eq!(st.attempts, 0);
+            assert_eq!(st.cache_age_secs, Some(30));
+        }
+        assert_eq!(std::fs::read(path).unwrap(), before);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn status_refuses_unservable_caches_and_does_not_retry() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let config = config(&endpoint);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("projection.json");
+        let registry = crate::project::ProjectionRegistry::new(&endpoint);
+        for kind in ["missing", "expired", "wrong-endpoint", "corrupt"] {
+            match kind {
+                "missing" => {}
+                "expired" => crate::projection_cache::save(&path, &registry.cached_projection(1)),
+                "wrong-endpoint" => {
+                    let other = crate::project::ProjectionRegistry::new("http://other.invalid");
+                    crate::projection_cache::save(&path, &other.cached_projection(1_000));
+                }
+                _ => std::fs::write(&path, "broken").unwrap(),
+            }
+            let mut st = status(None, None, None);
+            measure_projection(&mut st, &config, Some(&path), 1_030);
+            assert_eq!(st.state(), RuleSetState::Degraded, "{kind}");
+            assert_eq!(st.attempts, 1);
+            assert!(st.error.is_some());
+            assert!(st.digest.is_none());
+            assert!(st.cache_age_secs.is_none());
         }
     }
 

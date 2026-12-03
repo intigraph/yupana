@@ -267,12 +267,14 @@ happen to look. `empty` and `off` deliberately exit `0` — a graph with no rule
 is a true, quiet answer, and failing on it would make the code useless in every
 tree that has no governed policy yet.
 
-`status` retries the projection three times before declaring `degraded`
-(`attempts` is reported, so a flap stays visible). The pre-edit hook does **not**
-retry: it runs on every edit across the fleet and its latency ceiling is the
-reason it exists. A status surface that went red once in ten runs from a
-transient blip would be routed around, and then the real red would be invisible
-too.
+`status` reads the durable projection cache first, with the same endpoint and
+TTL checks as the guard. A valid cache makes no Quipu requests: `attempts` is
+`0`, `cache_age_secs` reports its age, and counts and digest describe that
+cached rule set. A missing, expired, corrupt or mismatched cache triggers one
+live projection attempt, which writes through to the cache on success. Failed
+live reads remain `degraded` unless a servable cache becomes available.
+Use `yupana refresh-projection` to force a live check; routine status bursts
+should not refresh the full catalogue or retry against an overloaded server.
 
 ## `yupana refresh-projection`
 
