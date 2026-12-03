@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
   # Re-run the suite on demand, without inventing a commit to trigger it.
   #
   # Added while soaking the aegis-beavto flake fix (aegis-x2zuxg): proving a
@@ -267,3 +268,9 @@ jobs:
           python3 scripts/test-repository-share-query.py
           python3 scripts/test-repository-knowledge.py
           python3 scripts/test-repository-share-publication.py
+      - name: Regenerate source witnesses from this snapshot
+        run: python3 scripts/build-repository-knowledge.py > repository-source-witnesses.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repository-source-witnesses
+          path: repository-source-witnesses.json

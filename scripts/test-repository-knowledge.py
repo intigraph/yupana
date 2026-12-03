@@ -5,6 +5,9 @@
 """
 
 import importlib.util
+import contextlib
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -124,11 +127,37 @@ class Knowledge(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "absent or ambiguous"):
                 self.render(lambda _: value)
 
-    def test_changed_source_refuses(self):
-        path = self.root / self.registry["records"][0]["source"]
+    def test_readme_edit_regenerates_witness_without_refresh(self):
+        path = self.root / "README.md"
+        record = self.registry["records"][0]
+        path.write_bytes((self.root / record["source"]).read_bytes())
+        record["source"] = "README.md"
+        record["subject"] = module.A + "doc/yupana/README.md"
+        self.save()
+        registry_path = self.root / "docs/knowledge/repository-knowledge.json"
+        original = registry_path.read_bytes()
         path.write_text(path.read_text() + "\nchanged\n")
-        with self.assertRaisesRegex(ValueError, "witness changed"):
-            self.render()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        warning = io.StringIO()
+        with contextlib.redirect_stderr(warning):
+            rendered = self.render()
+        self.assertIn('sourceHash> "' + digest + '"', rendered)
+        self.assertIn("summary may need review", warning.getvalue())
+        self.assertEqual(registry_path.read_bytes(), original)
+        command = subprocess.run(
+            ["python3", str(ROOT / "scripts/build-repository-knowledge.py"), "--source", str(self.root)],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(json.loads(command.stdout)["README.md"], digest)
+        self.assertIn("summary may need review", command.stderr)
+
+    def test_missing_and_escaping_sources_refuse(self):
+        for source in ("../outside.md", "/outside.md", "missing.md"):
+            with self.subTest(source=source):
+                self.registry["records"][0]["source"] = source
+                self.save()
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    self.render()
 
     def test_guessed_identity_refuses(self):
         self.registry["records"][0]["subject"] = "https://example.org/guessed"
