@@ -3332,6 +3332,11 @@ At or above a configured threshold, checkpoint and use your orchestrator's safe
 handoff procedure. The evaluator itself never clears context, stops a session,
 or installs a hook. A deployment must deliberately supply its signal and config;
 no production handoff is activated by installing this repository.</p>
+<p>Action records and landing certification <code>scope_provenance</code> echo the observed
+plate publisher as <code>item_source</code> (<code>anchor</code>, <code>dispatch</code>, or <code>spawn</code>), its integer
+<code>item_revision</code>, and its Unix write time <code>plate_at</code>. Missing or malformed optional
+publisher fields are omitted. Legacy plates retain item attribution and their
+validated write time; session matching and freshness checks still apply.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="golden-path-conformance"><a class="header" href="#golden-path-conformance">Golden-Path Conformance</a></h1>
 <p>FR-40..FR-42, behind the <code>golden-path</code> Cargo feature (in the CI matrix). A
 <strong>golden path</strong> is a blessed trajectory — a pruned, human-promoted record of
