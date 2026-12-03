@@ -7,6 +7,21 @@ summary to its defining tracked file. The native index must resolve every
 curated pointer before the build can proceed. Stored queries and validating
 shapes travel with the share.
 
+CI regenerates source witnesses on pull requests, merge groups and main builds
+with `python3 scripts/build-repository-knowledge.py`, and retains the resulting
+`repository-source-witnesses.json` artifact. The release renderer uses the same
+generator on the exact archived release source, so exported `sourceHash` values
+match the bytes that ship. This build-time path avoids bot commits and works
+for fork pull requests without write credentials.
+
+The registry's `source_sha256` values are review baselines, not build pins.
+Do not refresh them by hand for ordinary source edits. A mismatch warns that
+the summary may need review; it does not block generation or change the summary,
+review date or review deadline. Human review remains responsible for those
+fields. Missing files and escaping paths still fail. The alignment carrier's
+digest seals curated mapping approval rather than ordinary source content;
+its integrity check remains mandatory.
+
 `alignments.ttl` is currently a valid empty SSSOM/RDF carrier. Its accompanying
 status file explicitly records zero approved mappings and seals those bytes.
 This is not evidence of global absence. Missing, changed or malformed input
