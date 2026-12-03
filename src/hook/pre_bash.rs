@@ -262,11 +262,14 @@ fn record(
     // pure builder. A plate stamped by a session that has since died no longer
     // answers for the command being run now, and `plate::current(None)` — which
     // is what this path took until aegis-1mp1ls — cannot tell the difference.
-    let item = crate::plate::current(session).map_or(serde_json::Value::Null, Into::into);
-    crate::metrics::emit(
-        "action",
-        &action_record_fields(a, grounding, action_id, item, session),
-    );
+    let plate = crate::plate::details(session);
+    let item = plate
+        .as_ref()
+        .and_then(|p| p.item.clone())
+        .map_or(serde_json::Value::Null, Into::into);
+    let mut fields = action_record_fields(a, grounding, action_id, item, session);
+    append_plate_fields(&mut fields, plate.as_ref());
+    crate::metrics::emit("action", &fields);
 }
 
 /// The fields of an `action` record.
@@ -316,3 +319,48 @@ pub fn action_record_fields<'a>(
 #[cfg(test)]
 #[path = "pre_bash_test.rs"]
 mod pre_bash_test;
+
+fn append_plate_fields(
+    fields: &mut Vec<(&str, serde_json::Value)>,
+    plate: Option<&crate::plate::Observation>,
+) {
+    if let Some(plate) = plate {
+        fields.extend(plate.record_fields());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn action_plate_provenance() {
+    let a = action::resolve("ssh build-01 uptime");
+    for (doc, source, revision) in [
+        (
+            r#"{"item":"task-1","at":100,"source":"spawn","revision":7}"#,
+            Some("spawn"),
+            Some(7),
+        ),
+        (r#"{"item":"task-1","at":100}"#, None, None),
+        (
+            r#"{"item":"task-1","at":100,"source":9,"revision":"bad"}"#,
+            None,
+            None,
+        ),
+    ] {
+        let plate = crate::plate::parse_details(doc, 100, 60, None).unwrap();
+        let mut fields =
+            action_record_fields(&a, None, None, plate.item.clone().unwrap().into(), None);
+        append_plate_fields(&mut fields, Some(&plate));
+        let fields: serde_json::Map<String, serde_json::Value> =
+            fields.into_iter().map(|(k, v)| (k.into(), v)).collect();
+        assert_eq!(fields["item"], "task-1");
+        assert_eq!(fields["plate_at"], 100);
+        assert_eq!(
+            fields.get("item_source"),
+            source.map(serde_json::Value::from).as_ref()
+        );
+        assert_eq!(
+            fields.get("item_revision"),
+            revision.map(serde_json::Value::from).as_ref()
+        );
+    }
+}
