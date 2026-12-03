@@ -24,7 +24,7 @@
       "source": "docs/book/src/reference/cli.md",
       "subject": "http://aegis.gastown.local/ontology/doc/yupana/docs%2Fbook%2Fsrc%2Freference%2Fcli.md",
       "summary": "The CLI exposes analysis, callers, impact, export and promotion. Explicit configuration replaces discovery; deliberate graph writes require an explicit destination.",
-      "source_sha256": "ab2c4a3c46194bc537466965d2afa6fd4dfc6c413679db0a0de003ff285e1d30",
+      "source_sha256": "ef2b022c5e032385bcb120bb3a50b292f40aae06b9e5f93933de139c73e6904f",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "yupana analyze, callers, impact, export, promote"
@@ -86,7 +86,7 @@
       "source": "docs/book/src/reference/cli.md",
       "subject": "http://aegis.gastown.local/ontology/doc/yupana/docs%2Fbook%2Fsrc%2Freference%2Fcli.md",
       "summary": "Read the CLI command and configuration precedence contract before running analysis or promotion.",
-      "source_sha256": "ab2c4a3c46194bc537466965d2afa6fd4dfc6c413679db0a0de003ff285e1d30",
+      "source_sha256": "ef2b022c5e032385bcb120bb3a50b292f40aae06b9e5f93933de139c73e6904f",
       "properties": {
         "startHereOrder": 2
       }
