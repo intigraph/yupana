@@ -89,6 +89,33 @@ pub fn parse(doc: &str, now: u64, max_age: u64, session: Option<&str>) -> Option
     parse_observation(doc, now, max_age, session).flatten()
 }
 
+/// A validated plate and its publisher provenance.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Observation {
+    /// The resolved item, including a positively empty plate.
+    pub item: Option<String>,
+    /// Recognized publisher kind, omitted for legacy or malformed values.
+    pub source: Option<String>,
+    /// Publisher revision, omitted for legacy or malformed values.
+    pub revision: Option<i64>,
+    /// Plate write time, validated by the freshness guard.
+    pub at: u64,
+}
+
+impl Observation {
+    /// Fields shared by action and certification records.
+    pub fn record_fields(&self) -> Vec<(&'static str, serde_json::Value)> {
+        let mut fields = vec![("plate_at", self.at.into())];
+        if let Some(source) = &self.source {
+            fields.push(("item_source", source.clone().into()));
+        }
+        if let Some(revision) = self.revision {
+            fields.push(("item_revision", revision.into()));
+        }
+        fields
+    }
+}
+
 /// A validated plate: outer `None` is unknown, `Some(None)` is positively empty.
 #[must_use]
 pub fn parse_observation(
@@ -97,6 +124,17 @@ pub fn parse_observation(
     max_age: u64,
     session: Option<&str>,
 ) -> Option<Option<String>> {
+    parse_details(doc, now, max_age, session).map(|plate| plate.item)
+}
+
+/// Parse item and provenance together under the existing attribution guards.
+#[must_use]
+pub fn parse_details(
+    doc: &str,
+    now: u64,
+    max_age: u64,
+    session: Option<&str>,
+) -> Option<Observation> {
     let v: serde_json::Value = serde_json::from_str(doc).ok()?;
     let item = match v.get("item")? {
         serde_json::Value::Null => None,
@@ -134,7 +172,16 @@ pub fn parse_observation(
     if now.saturating_sub(at) > max_age {
         return None;
     }
-    Some(item)
+    Some(Observation {
+        item,
+        source: v
+            .get("source")
+            .and_then(|v| v.as_str())
+            .filter(|s| matches!(*s, "anchor" | "dispatch" | "spawn"))
+            .map(str::to_owned),
+        revision: v.get("revision").and_then(serde_json::Value::as_i64),
+        at,
+    })
 }
 
 /// This agent's current work item, or `None` for UNKNOWN.
@@ -150,6 +197,12 @@ pub fn current(session: Option<&str>) -> Option<String> {
 /// Read one plate while preserving unknown versus positively empty evidence.
 #[must_use]
 pub fn observation(session: Option<&str>) -> Option<Option<String>> {
+    details(session).map(|plate| plate.item)
+}
+
+/// Read a plate with its optional publisher provenance.
+#[must_use]
+pub fn details(session: Option<&str>) -> Option<Observation> {
     let path = path_from_env()?;
     let doc = std::fs::read_to_string(path).ok()?;
     let now = std::time::SystemTime::now()
@@ -159,7 +212,7 @@ pub fn observation(session: Option<&str>) -> Option<Option<String>> {
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(DEFAULT_MAX_AGE_SECS);
-    parse_observation(&doc, now, max_age, session)
+    parse_details(&doc, now, max_age, session)
 }
 
 #[cfg(test)]
