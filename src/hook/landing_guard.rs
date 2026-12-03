@@ -98,7 +98,7 @@ fn check_landing(payload: &str, landing: &Landing) -> Outcome {
     };
 
     let admission = super::admission_guard::check(&config, &registry, payload, landing, &root);
-    let plate = crate::plate::observation(input.session_id.as_deref());
+    let plate = crate::plate::details(input.session_id.as_deref());
     let request = LandingRequest {
         verb: landing.verb.as_str(),
         repo,
@@ -107,7 +107,7 @@ fn check_landing(payload: &str, landing: &Landing) -> Outcome {
         parse_incomplete: landing.parse_incomplete,
         agent: acting_agent(),
         work_item_readable: plate.is_some(),
-        bead: plate.flatten(),
+        bead: plate.as_ref().and_then(|p| p.item.clone()),
         override_grant: override_grant(),
     };
     let decision = decide(&authority, &request);
@@ -116,7 +116,7 @@ fn check_landing(payload: &str, landing: &Landing) -> Outcome {
     // is exactly the gap moving attestation to the gate was meant to close.
     // Fail-silent, like every other piece of bookkeeping about enforcement.
     if !matches!(decision, Decision::NotApplicable { .. }) {
-        record(&config, &request, &decision, landing);
+        record(&config, &request, &decision, landing, plate.as_ref());
     }
 
     let outcome = match decision {
@@ -329,6 +329,7 @@ fn record(
     request: &LandingRequest,
     decision: &Decision,
     landing: &Landing,
+    plate: Option<&crate::plate::Observation>,
 ) {
     let home = std::env::var("HOME").ok();
     let Some(key_path) = resolve_key_path(
@@ -389,31 +390,34 @@ fn record(
         sha: String::new(),
         git_ref: recorded_ref.to_string(),
         remote_authority: String::new(),
-        scope_provenance: serde_json::json!({
-            "parse_incomplete": request.parse_incomplete,
-            "as_of": ts,
-            "query_id": "landing-policy",
-            // How the ref was obtained. A refusal on a ref the command never
-            // named is the shape a false positive takes here, so the soak has
-            // to be able to count those without re-deriving anything.
-            "ref_stated_by_command": !request.ref_assumed,
-            "ref_resolution": ref_resolution,
-            "evaluated_ref": request.git_ref,
-            "command": landing.evidence,
-            "work_item_readable": request.work_item_readable,
-            // Whether the host guard granted an override for this landing, and
-            // why. A soak adjudicating this corpus against the host log must be
-            // able to tell an overridden landing from an ordinary one WITHOUT
-            // re-joining the two sources by timestamp.
-            "override_granted": request.override_grant.is_some(),
-            "override_reason": request.override_grant.clone(),
-            // Preserve the actual policy diagnosis under the signature; the
-            // generic certification mismatch alone cannot explain a refusal.
-            "decision_codes": match decision {
-                Decision::Refuse { codes, .. } => codes.clone(),
-                _ => Vec::new(),
-            },
-        }),
+        scope_provenance: landing_provenance::scope_provenance(
+            serde_json::json!({
+                "parse_incomplete": request.parse_incomplete,
+                "as_of": ts,
+                "query_id": "landing-policy",
+                // How the ref was obtained. A refusal on a ref the command never
+                // named is the shape a false positive takes here, so the soak has
+                // to be able to count those without re-deriving anything.
+                "ref_stated_by_command": !request.ref_assumed,
+                "ref_resolution": ref_resolution,
+                "evaluated_ref": request.git_ref,
+                "command": landing.evidence,
+                "work_item_readable": request.work_item_readable,
+                // Whether the host guard granted an override for this landing, and
+                // why. A soak adjudicating this corpus against the host log must be
+                // able to tell an overridden landing from an ordinary one WITHOUT
+                // re-joining the two sources by timestamp.
+                "override_granted": request.override_grant.is_some(),
+                "override_reason": request.override_grant.clone(),
+                // Preserve the actual policy diagnosis under the signature; the
+                // generic certification mismatch alone cannot explain a refusal.
+                "decision_codes": match decision {
+                    Decision::Refuse { codes, .. } => codes.clone(),
+                    _ => Vec::new(),
+                },
+            }),
+            plate,
+        ),
         checks,
     };
     if let Ok(record) = crate::action_certification::sign(input, &key) {
@@ -487,3 +491,7 @@ fn md5_ish(text: &str) -> u64 {
 #[allow(non_snake_case)]
 #[path = "landing_guard_test.rs"]
 mod tests;
+
+#[cfg(feature = "quipu")]
+#[path = "landing_provenance.rs"]
+mod landing_provenance;
