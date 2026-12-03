@@ -30,7 +30,7 @@ Facts carry their actual extraction tier; configured tiers are not measured prec
 | `yupana impact SYMBOL PATH --hops 1` | Direct structural impact |
 | `yupana dataflow FUNCTION PATH` | Data dependence for a function |
 | `yupana verify --file FILE --buffer BUFFER` | Check a proposed buffer file |
-| `yupana status` | Detailed state; may query the governed projection |
+| `yupana status` | Detailed state; cache first, one live attempt on a miss |
 | `yupana serve --read-only` | Serve code query MCP tools with the mcp feature |
 
 ## MCP tools

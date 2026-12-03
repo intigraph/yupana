@@ -1308,7 +1308,7 @@ fn a_degraded_plane_is_not_an_empty_one() {
         .code(3)
         .stdout(predicate::str::contains("\"state\": \"degraded\""))
         // and it says how hard it tried, rather than smoothing the flap away
-        .stdout(predicate::str::contains("\"attempts\": 3"))
+        .stdout(predicate::str::contains("\"attempts\": 1"))
         // no rules => no digest. An unknown rule set must not report an identity.
         .stdout(predicate::str::contains("\"digest\": null"));
 

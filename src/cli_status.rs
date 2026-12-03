@@ -102,8 +102,8 @@ impl Cli {
                     // WHICH rule set, not just how many.
                     "digest": rule_set.digest,
                     "attempts": rule_set.attempts,
-                    // Age of the cache these rules came from, when live
-                    // projection failed and the cache answered. Null when live.
+                    // Age of the cache these rules came from, including fresh
+                    // cache hits. Null when live.
                     // A consumer that treats `stale` as fine without reading
                     // this cannot tell a 30-second lag from a week-old
                     // catalogue, and those warrant opposite reactions.
@@ -118,7 +118,7 @@ impl Cli {
                 // the rules above, which is a different fact from "there are no
                 // rules". Conflating the two is the bug this replaced.
                 "signed_rule_set": { "loaded": false, "state": "never-loaded",
-                    "note": "rules above are an unsigned live projection; the resident signed cache is not yet available" },
+                    "note": "rules above are an unsigned projection; the resident signed cache is not yet available" },
             });
             println!("{}", serde_json::to_string_pretty(&out)?);
         } else {
@@ -258,7 +258,7 @@ fn print_policy_status(
 /// projection twice — two HTTP round-trips per invocation, and two measurements
 /// that could disagree. The struct's own doc comment forbids exactly that ("two
 /// renderers of one measurement, never two measurements"); the second call had
-/// quietly reintroduced it. On a plane that flaps (see `PROJECTION_ATTEMPTS`)
+/// quietly reintroduced it. On a plane that flaps
 /// the two could genuinely differ, and the one printed was not the one the
 /// exit code would have been computed from.
 fn print_rule_set_status(config: &YupanaConfig, st: &RuleSetStatus) {
@@ -272,6 +272,9 @@ fn print_rule_set_status(config: &YupanaConfig, st: &RuleSetStatus) {
             );
             println!("  rule provenance: local config only");
             return;
+        }
+        if let Some(age) = st.cache_age_secs {
+            println!("  projection cache: confirmed {age}s ago");
         }
         // The SAME path the guard takes (hook::rule_planes::governed_check), so
         // this can never report a rule set the guard would not use.
@@ -355,7 +358,7 @@ fn print_rule_set_status(config: &YupanaConfig, st: &RuleSetStatus) {
     // the rules above is an unauthenticated fetch, not a verified cache. That is
     // a real caveat and a different sentence from "there are no rules".
     println!(
-        "  rule provenance: unsigned live projection — the signed resident cache \
+        "  rule provenance: unsigned projection — the signed resident cache \
          does not exist yet, so rules are trusted on transport alone"
     );
 }
