@@ -402,12 +402,14 @@ printed in red and exited <code>0</code>, so nothing could gate on it and a huma
 happen to look. <code>empty</code> and <code>off</code> deliberately exit <code>0</code> — a graph with no rules
 is a true, quiet answer, and failing on it would make the code useless in every
 tree that has no governed policy yet.</p>
-<p><code>status</code> retries the projection three times before declaring <code>degraded</code>
-(<code>attempts</code> is reported, so a flap stays visible). The pre-edit hook does <strong>not</strong>
-retry: it runs on every edit across the fleet and its latency ceiling is the
-reason it exists. A status surface that went red once in ten runs from a
-transient blip would be routed around, and then the real red would be invisible
-too.</p>
+<p><code>status</code> reads the durable projection cache first, with the same endpoint and
+TTL checks as the guard. A valid cache makes no Quipu requests: <code>attempts</code> is
+<code>0</code>, <code>cache_age_secs</code> reports its age, and counts and digest describe that
+cached rule set. A missing, expired, corrupt or mismatched cache triggers one
+live projection attempt, which writes through to the cache on success. Failed
+live reads remain <code>degraded</code> unless a servable cache becomes available.
+Use <code>yupana refresh-projection</code> to force a live check; routine status bursts
+should not refresh the full catalogue or retry against an overloaded server.</p>
 <h2 id="yupana-refresh-projection"><a class="header" href="#yupana-refresh-projection"><code>yupana refresh-projection</code></a></h2>
 <p>Fetch the complete governed-policy catalogue from the configured Quipu endpoint
 and atomically refresh the durable <code>projection.json</code> used by short-lived hooks:</p>
