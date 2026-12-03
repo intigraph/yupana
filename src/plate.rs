@@ -179,7 +179,7 @@ pub fn parse_details(
             .and_then(|v| v.as_str())
             .filter(|s| matches!(*s, "anchor" | "dispatch" | "spawn"))
             .map(str::to_owned),
-        revision: v.get("revision").and_then(|v| v.as_i64()),
+        revision: v.get("revision").and_then(serde_json::Value::as_i64),
         at,
     })
 }
