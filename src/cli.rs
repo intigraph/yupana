@@ -1,17 +1,13 @@
 //! The `yupana` command-line interface.
-use std::io;
-use std::path::{Path, PathBuf};
-
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use colored::Colorize;
-
+use std::io;
+use std::path::{Path, PathBuf};
 #[path = "prime/mod.rs"]
 mod prime;
 use crate::cli_cmds;
 use crate::config::YupanaConfig;
 use crate::extract::extract_symbols;
-
-// Command bodies live in child modules to stay within the size limit.
 #[path = "cli_analyze.rs"]
 mod cli_analyze;
 #[path = "cli_use.rs"]
@@ -72,6 +68,8 @@ pub struct Cli {
 /// The available subcommands.
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Verify compressed metrics archives cover the oldest retained spool row.
+    MetricsCheck(crate::metrics_archive::CheckArgs),
     /// Read-only agent orientation and bounded local state.
     Prime(prime::Args),
     /// Validate a source-bound offline SCIP index and emit navigation facts.
@@ -341,6 +339,7 @@ impl Cli {
         }
         cli_use::declare_quipu_caller(&self.command); // before dispatch (aegis-tjyhh4)
         match &self.command {
+            Commands::MetricsCheck(args) => args.run(),
             Commands::Prime(args) => prime::run(args, self.json, self.config.as_deref()),
             Commands::ImportScip(args) => args.run(),
             Commands::Analyze { path, at } => self.analyze(path, at.as_deref()),

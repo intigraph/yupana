@@ -27,6 +27,31 @@ that fired identically at different points produced byte-identical records.
 `~/.local/state/yupana/metrics.jsonl`. One JSON object per line, appended, rotated
 to `.jsonl.old` at 64 MiB.
 
+Before replacing `.old`, rotation saves its exact bytes as a dated gzip archive
+keyed by SHA-256. It also archives the newly rotated slot. Archives live outside
+the spool directory: `~/.local/state/yupana-archive/metrics.jsonl/` for the default
+path, or `<spool-directory>-archive/<spool-filename>/` for custom paths.
+`MANIFEST.jsonl` records the UTC archive date, filename, physical line count,
+malformed-row count, numeric minimum/maximum `ts`, and SHA-256 of uncompressed
+bytes. Malformed rows are preserved. Identical content is archived once.
+
+The archive and atomically replaced manifest are synced before an existing
+rotation slot can be overwritten. Archive errors leave that slot intact; the
+active spool may grow beyond 64 MiB until storage is repaired. Rotators and
+appenders use nonblocking locks so a paused writer cannot mutate an archived
+inode. An event that cannot acquire its lock after three attempts is dropped,
+like any other failed metrics write. Archives
+have no automatic deletion policy and need storage capacity monitoring.
+
+Run `yupana metrics-check` (or `yupana metrics-check --spool /path/metrics.jsonl`)
+to verify gzip contents and hashes and compare the newest archived record with
+the oldest retained record across `.old` and the active spool. It emits a JSON
+coverage report on success and exits nonzero for missing or corrupt archives,
+unknown timestamp ranges, or a retention gap. This check writes no metrics and
+makes no network calls. It is a coarse coverage check, not proof that every
+historical event exists. Before the first rotation it reports missing archives.
+Archiving runs in the existing rotation path on every host; no timer is needed.
+
 Writes are **absolutely fail-silent** — stricter than the guard's own fail-open.
 A metrics write must never change a guard outcome, never block an edit, never
 print. A bookkeeping layer that can take enforcement down with it measures

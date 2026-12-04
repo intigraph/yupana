@@ -12,6 +12,10 @@ warn at the moment of an edit. The MCP server exposes fifteen `yupana_*` tools.
 A [yupana](https://en.wikipedia.org/wiki/Yupana) is the Andean counting board
 that worked alongside the quipu: the quipu recorded, the yupana computed.
 
+Usage spool rotations retain dated, compressed archives with SHA-256 manifests.
+Run `yupana metrics-check` to check archive integrity and retention coverage;
+see [enforcement trace](docs/book/src/reference/enforcement-trace.md).
+
 ## Why you would want it
 
 - **Check the blast radius before editing:** follow direct callers and transitive impact.
