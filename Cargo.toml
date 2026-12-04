@@ -92,6 +92,7 @@ ignore = "0.4"
 glob = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"       # content-hash structural sharing (FR-15)
+flate2 = "1"       # lossless metrics rotation archives
 hex = "0.4"
 url = "2" # HTTP authority parsing; no network access
 colored = "3"

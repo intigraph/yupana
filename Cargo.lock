@@ -5027,6 +5027,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "colored",
+ "flate2",
  "glob",
  "hex",
  "ignore",

@@ -86,6 +86,7 @@ pub mod landing_admission;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod metrics;
+pub mod metrics_archive;
 pub mod outbound;
 pub mod outbound_cli;
 pub mod plate;
