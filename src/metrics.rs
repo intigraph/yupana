@@ -143,14 +143,9 @@ pub fn emit_to(path: &std::path::Path, kind: &str, fields: &[(&str, serde_json::
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        // Rotate BEFORE appending, one slot: the converter owns compaction of
-        // `.old`; we own not filling the disk.
-        if let Ok(meta) = std::fs::metadata(path) {
-            if meta.len() > ROTATE_BYTES {
-                let _ = std::fs::rename(path, path.with_extension("jsonl.old"));
-            }
-        }
-        use std::io::Write;
+        // Never overwrite `.old` until its compressed archive and manifest
+        // are durable. A failed archive leaves both spool files intact.
+        let _ = crate::metrics_archive::rotate(path, ROTATE_BYTES);
         // O_APPEND makes ONE `write` atomic against concurrent appenders — so the
         // record and its newline must leave in ONE call. `writeln!` does not do
         // that: `write_fmt` issues the payload and the `\n` as SEPARATE writes,
@@ -167,16 +162,7 @@ pub fn emit_to(path: &std::path::Path, kind: &str, fields: &[(&str, serde_json::
         // makes the soak unadjudicable rather than merely untidy.
         let mut bytes = line.into_bytes();
         bytes.push(b'\n');
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
-            // `write_all` may still split a short write in principle; for a
-            // regular file under O_APPEND the kernel does not, and a partial
-            // write here would be a torn line either way. One call is the fix.
-            let _ = f.write_all(&bytes);
-        }
+        let _ = crate::metrics_archive::append(path, &bytes);
     }));
 }
 
