@@ -114,13 +114,53 @@ pub(super) fn check(_payload: &str, _command: &str) -> Outcome {
 /// command outside this set is never consulted — widen it here with the data.
 #[cfg(feature = "quipu")]
 fn might_be_heavy_build(command: &str) -> bool {
-    const WORDS: &[&str] = &[
+    !build_commands(command).is_empty()
+}
+
+/// Match only syntactic command positions, never prose operands or heredoc text.
+/// Keep the governed regex anchored at argv0, after literal wrapper resolution.
+#[cfg(feature = "quipu")]
+fn build_commands(source: &str) -> Vec<String> {
+    const PROGRAMS: &[&str] = &[
         "cargo", "rustc", "just", "make", "cmake", "ninja", "bazel", "go", "npm", "pnpm", "yarn",
         "mvn", "gradle", "docker", "podman", "tambo", "caboodle",
     ];
-    command
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-        .any(|part| WORDS.contains(&part))
+    crate::shell_command::parse(source)
+        .commands
+        .into_iter()
+        .filter(|command| !command.deferred)
+        .filter_map(|command| {
+            let mut words = command.words;
+            // nice is an execution wrapper; its numeric option is not argv0.
+            if words
+                .first()
+                .is_some_and(|p| p.rsplit('/').next() == Some("nice"))
+            {
+                words.remove(0);
+                if words
+                    .first()
+                    .is_some_and(|w| w == "-n" || w == "--adjustment")
+                {
+                    words.drain(..words.len().min(2));
+                } else if words.first().is_some_and(|w| w.starts_with('-')) {
+                    words.remove(0);
+                }
+                if words.first().is_some_and(|w| w == "--") {
+                    words.remove(0);
+                }
+            }
+            let program = words.first()?.rsplit('/').next()?;
+            if !PROGRAMS.contains(&program) {
+                return None;
+            }
+            let mut evidence = program.to_string();
+            for word in words.iter().skip(1) {
+                evidence.push(' ');
+                evidence.push_str(&shell_words::quote(word));
+            }
+            Some(evidence)
+        })
+        .collect()
 }
 
 /// The pure decision: every matching policy whose signal is held or unknown.
@@ -131,9 +171,13 @@ pub(crate) fn evaluate(
     signal_of: impl Fn(&crate::project_hold::HoldPolicy) -> Signal,
     mode: crate::policy::Mode,
 ) -> Outcome {
+    let commands = build_commands(command);
     let mut refusals = Vec::new();
     let mut blocks = false;
-    for policy in policies.iter().filter(|p| p.matches(command)) {
+    for policy in policies.iter().filter(|p| {
+        regex::Regex::new(&format!(r"\A(?:{})", p.command_regex))
+            .is_ok_and(|regex| commands.iter().any(|command| regex.is_match(command)))
+    }) {
         let signal = signal_of(policy);
         let why = match &signal {
             Signal::Clear => continue,

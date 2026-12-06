@@ -136,3 +136,69 @@ fn block_tier_refuses_in_advise_only_while_held_or_unknown() {
         Outcome::Allow
     );
 }
+
+#[test]
+fn prose_and_inert_shell_data_do_not_select_a_hold() {
+    for command in [
+        r#"st inbox -d harding 'cargo build was refused; just test next'"#,
+        r#"sd comments add item --body "cargo build""#,
+        "st work item comment item --file /tmp/cargo-build.txt",
+        r#"printf '%s\\n' 'cargo build | just test'"#,
+        "cat <<'EOF'\ncargo build\njust test\nEOF",
+        "cat <<EOF\ncargo build\nEOF",
+        "# cargo build\necho done",
+        "build_later() { cargo build; }",
+        r#"just echo 'cargo build'"#,
+        r#"cargo 'build --release'"#,
+        "command -v cargo",
+    ] {
+        assert_eq!(
+            evaluate(
+                &[policy()],
+                command,
+                |_| panic!("inert input read signal: {command}"),
+                Mode::Enforce
+            ),
+            Outcome::Allow,
+            "{command}"
+        );
+        assert!(
+            !might_be_heavy_build(command)
+                || command.starts_with("just ")
+                || command.starts_with("cargo "),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn executable_segments_and_literal_wrappers_still_select_a_hold() {
+    for command in [
+        "cargo build",
+        "cd /tmp && cargo test",
+        "printf hi | cargo build",
+        "echo done; just check",
+        "echo done\ncargo clippy",
+        "CARGO_BUILD_JOBS=1 /usr/bin/cargo build",
+        "env RUST_BACKTRACE=1 cargo test",
+        "sudo -u builder cargo build",
+        "timeout 30s cargo build",
+        "nice -n 10 cargo build",
+        "bash -lc 'cargo build'",
+        "eval 'cargo build'",
+        r#"echo "$(cargo build)""#,
+        "cat <<EOF\n$(cargo build)\nEOF",
+        "echo <(cargo build)",
+        r#"'cargo' 'build'"#,
+        "cat <<'EOF'\ncargo build is prose\nEOF\ncargo test",
+    ] {
+        assert!(might_be_heavy_build(command), "{command}");
+        assert!(
+            matches!(
+                evaluate(&[policy()], command, |_| Signal::Held, Mode::Enforce),
+                Outcome::Deny(_)
+            ),
+            "{command}"
+        );
+    }
+}

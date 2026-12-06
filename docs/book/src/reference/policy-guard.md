@@ -464,6 +464,13 @@ is the Prometheus textfile the fleet writes, its `calibrationBasis` is the exact
 gauge series to read, and `maxAgeSeconds` bounds how old that file may be. An
 optional `retryAdvice` says when to retry.
 
+The hold examines Bash command positions, including pipeline segments, command
+substitutions and literal shell wrappers. The governed regex is anchored at the
+resolved executable name; quoted message operands, comments and heredoc prose
+are data. An actual build inside an expanding heredoc is still an execution.
+Literal executable paths are normalized to their basename. Dynamic commands
+remain syntax evidence, not a claim about their runtime expansion.
+
 ```turtle
 aegis:policy_media_build_hold a aegis:Policy ;
     rdfs:label "media quiet-time build hold" ;
