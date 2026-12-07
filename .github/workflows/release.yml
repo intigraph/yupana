@@ -321,6 +321,7 @@ jobs:
     permissions:
       contents: read
     env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
       RELEASE_TAG: ${{ needs.binary.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
       TRUSTED_REPOSITORY_SHARE_ENABLED: ${{ vars.TRUSTED_REPOSITORY_SHARE_ENABLED }}

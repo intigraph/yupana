@@ -13,6 +13,8 @@ import tarfile
 import tempfile
 import time
 
+from repository_identity import repository_identity
+
 spec = importlib.util.spec_from_file_location("publisher", Path(__file__).with_name("publish_repository_share.py"))
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
@@ -28,7 +30,7 @@ def verify(folder, tag, revision):
     proof = json.loads(archive.with_name(archive.name + ".provenance.json").read_text())
     expected = {
         "schema": "quipu.repository-share-producer/v1",
-        "source_repository": "scbrown/yupana",
+        "source_repository": repository_identity(),
         "source_revision": revision,
         "release_tag": tag,
         "archive_sha256": sha,
@@ -73,7 +75,7 @@ def wait(tag, revision, attempts=80, pause=time.sleep, run=subprocess.run, *, ad
     if not admitted:
         return {
             "status": "NOT_ADMITTED",
-            "source_repository": "scbrown/yupana",
+            "source_repository": repository_identity(),
             "release_tag": tag,
             "source_revision": revision,
         }
@@ -90,7 +92,7 @@ def wait(tag, revision, attempts=80, pause=time.sleep, run=subprocess.run, *, ad
                         "download",
                         tag,
                         "--repo",
-                        "scbrown/yupana",
+                        repository_identity(),
                         "--dir",
                         temp,
                         "--pattern",
@@ -122,7 +124,7 @@ def main(args):
                 handle.write("admitted=" + str(admitted).lower() + "\n")
         return {
             "status": "ADMITTED" if admitted else "NOT_ADMITTED",
-            "source_repository": "scbrown/yupana",
+            "source_repository": repository_identity(),
         }
     if len(args) != 2:
         raise SystemExit("usage: verify-repository-share.py --admission | <release-tag> <exact-release-sha>")
