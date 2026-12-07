@@ -77,6 +77,9 @@ impl std::fmt::Display for Mode {
 pub struct PolicyConfig {
     /// What to do with violations.
     pub mode: Mode,
+    /// Poll-family override; unset inherits `mode`, set may exceed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poll_mode: Option<Mode>,
     /// Wall-clock budget for the whole guard, in milliseconds (FR-31). On
     /// expiry the guard abandons its analysis and allows the edit.
     pub deadline_ms: u64,
@@ -134,6 +137,7 @@ impl Default for PolicyConfig {
     fn default() -> Self {
         Self {
             mode: Mode::Off,
+            poll_mode: None,
             deadline_ms: 100,
             notify_on_fail_open: true,
             max_hops: DEFAULT_MAX_HOPS,
@@ -149,6 +153,12 @@ impl Default for PolicyConfig {
 }
 
 impl PolicyConfig {
+    /// Effective poll-family mode, independent of other policy families.
+    #[must_use]
+    pub fn effective_poll_mode(&self) -> Mode {
+        self.poll_mode.unwrap_or(self.mode)
+    }
+
     /// The scope governing `tenant`, or `None` when the tenant is
     /// unconstrained (no entry) or the guard is [`Mode::Off`].
     #[must_use]
@@ -171,6 +181,7 @@ impl PolicyConfig {
         let scope = tenant.and_then(|t| self.scopes.get(t));
         PolicyStatus {
             mode: self.mode,
+            poll_mode: self.poll_mode,
             scope_configured: scope.is_some(),
             // Enforce with no scope for this tenant is armed in appearance and
             // inert in effect — the disarm-that-reads-as-healthy shape of #36
@@ -188,6 +199,9 @@ pub struct PolicyStatus {
     pub mode: Mode,
     /// Whether a capability scope is configured for the queried tenant.
     pub scope_configured: bool,
+    /// Explicit poll override, when configured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poll_mode: Option<Mode>,
     /// Path-rule and ceiling summary, when a scope is configured.
     pub scope: Option<ScopeSummary>,
     /// Configured to enforce, but with no scope for this tenant.

@@ -229,6 +229,12 @@ fn print_policy_status(
         None => "none for this tenant".to_string(),
     };
     println!("  policy      : mode={}  scope={scope}", policy.mode);
+    if let Some(mode) = policy.poll_mode {
+        println!(
+            "  poll mode   : {mode} (explicit poll-family override; ambient={})",
+            policy.mode
+        );
+    }
     println!("  mode source : {}", provenance.source);
     println!(
         "  tamper state: TAMPER-EVIDENT, NOT TAMPER-PROOF — a local agent can alter policy; a clean report is no evidence that tampering was prevented"

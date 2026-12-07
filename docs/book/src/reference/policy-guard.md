@@ -538,7 +538,24 @@ treated as a mis-parse and the whole text is matched. Only commands that
 contain a `gh` word pay for the projection. Staging is data: born
 `enforcementTier "warn"`, then promoted to `block` by a graph write after the
 advisory soak, with no Yupana rebuild. A missing or failed projection is loud
-fail-open, and `mode = "off"` silences the arm entirely.
+fail-open. The effective poll mode is `[yupana.policy] poll_mode` when set,
+otherwise the ambient `mode`. `poll_mode` accepts `"off"`, `"advise"`, or
+`"enforce"`; malformed values fail configuration loading. An unset override
+preserves existing decisions and status output.
+
+The poll override may exceed the ambient ceiling, including ambient `off`,
+and applies only to the pre-Bash status-poll family. For example:
+
+```toml
+[yupana.policy]
+mode = "advise"
+poll_mode = "enforce"
+```
+
+Other policy families retain ambient `advise`. Poll `warn` tiers still advise,
+exempt agent prefixes still apply, and foreground one-shot reads stay silent.
+An effective poll mode of `off` silences this arm. Human-readable status names
+an explicit override; JSON status includes `policy.poll_mode` only when set.
 
 ### Quipu-backed disk-impact advisory
 

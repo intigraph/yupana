@@ -365,3 +365,29 @@ fn collect_rs(dir: &std::path::Path, skip: &[std::path::PathBuf], out: &mut Stri
         }
     }
 }
+
+#[test]
+fn poll_mode_loads_typed_values_and_rejects_malformed_values() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join(".bobbin")).unwrap();
+    let path = root.path().join(".bobbin/config.toml");
+    for (value, expected) in [
+        ("off", crate::policy::Mode::Off),
+        ("advise", crate::policy::Mode::Advise),
+        ("enforce", crate::policy::Mode::Enforce),
+    ] {
+        std::fs::write(
+            &path,
+            format!("[yupana.policy]\nmode = \"off\"\npoll_mode = \"{value}\"\n"),
+        )
+        .unwrap();
+        let config = YupanaConfig::load_layered(None, root.path()).unwrap();
+        assert_eq!(config.policy.poll_mode, Some(expected));
+        assert_eq!(config.policy.effective_poll_mode(), expected);
+        assert_eq!(config.policy.mode, crate::policy::Mode::Off);
+    }
+    for value in ["\"invalid\"", "42", "true"] {
+        std::fs::write(&path, format!("[yupana.policy]\npoll_mode = {value}\n")).unwrap();
+        assert!(YupanaConfig::load_layered(None, root.path()).is_err());
+    }
+}
