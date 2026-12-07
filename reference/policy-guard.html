@@ -632,7 +632,20 @@ treated as a mis-parse and the whole text is matched. Only commands that
 contain a <code>gh</code> word pay for the projection. Staging is data: born
 <code>enforcementTier "warn"</code>, then promoted to <code>block</code> by a graph write after the
 advisory soak, with no Yupana rebuild. A missing or failed projection is loud
-fail-open, and <code>mode = "off"</code> silences the arm entirely.</p>
+fail-open. The effective poll mode is <code>[yupana.policy] poll_mode</code> when set,
+otherwise the ambient <code>mode</code>. <code>poll_mode</code> accepts <code>"off"</code>, <code>"advise"</code>, or
+<code>"enforce"</code>; malformed values fail configuration loading. An unset override
+preserves existing decisions and status output.</p>
+<p>The poll override may exceed the ambient ceiling, including ambient <code>off</code>,
+and applies only to the pre-Bash status-poll family. For example:</p>
+<pre><code class="language-toml">[yupana.policy]
+mode = "advise"
+poll_mode = "enforce"
+</code></pre>
+<p>Other policy families retain ambient <code>advise</code>. Poll <code>warn</code> tiers still advise,
+exempt agent prefixes still apply, and foreground one-shot reads stay silent.
+An effective poll mode of <code>off</code> silences this arm. Human-readable status names
+an explicit override; JSON status includes <code>policy.poll_mode</code> only when set.</p>
 <h3 id="quipu-backed-disk-impact-advisory"><a class="header" href="#quipu-backed-disk-impact-advisory">Quipu-backed disk-impact advisory</a></h3>
 <p>The pre-Bash hook also learns the disk cost of commands that commonly create
 large artifacts (<code>cargo</code>, container builds, package managers, copy/archive

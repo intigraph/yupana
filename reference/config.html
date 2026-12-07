@@ -292,6 +292,8 @@ work_item_scope = "off"
 # "advise" | "enforce". `mode` stays a ceiling. Checked against the declared
 # allow_targets / deny_targets below; a command whose target is not
 # unambiguous from syntax is an abstention, never a violation.
+# Optional poll-family mode, independent of the ambient ceiling; omit to inherit.
+# poll_mode = "enforce"
 action_scope = "off"
 
 # Per-tenant capability scopes, keyed by tenant/role id. A tenant with no entry
