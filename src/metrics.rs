@@ -96,13 +96,10 @@ pub fn emit_to(path: &std::path::Path, kind: &str, fields: &[(&str, serde_json::
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut obj = serde_json::Map::new();
         obj.insert("kind".into(), kind.into());
-        obj.insert(
-            "ts".into(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-                .into(),
-        );
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        obj.insert("ts".into(), ts.into());
         if let Ok(agent) = std::env::var("SHANTY_AGENT") {
             obj.insert("agent".into(), agent.into());
         }
@@ -162,7 +159,9 @@ pub fn emit_to(path: &std::path::Path, kind: &str, fields: &[(&str, serde_json::
         // makes the soak unadjudicable rather than merely untidy.
         let mut bytes = line.into_bytes();
         bytes.push(b'\n');
-        let _ = crate::metrics_archive::append(path, &bytes);
+        if crate::metrics_archive::append(path, &bytes).is_ok() {
+            crate::metrics_last::record(path, kind, ts);
+        }
     }));
 }
 
