@@ -33,6 +33,9 @@ verifier = load("verifier_test", ROOT / "verify-repository-share.py")
 
 class Publication(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict(os.environ, {"GITHUB_REPOSITORY": "example-owner/yupana"})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -51,7 +54,7 @@ class Publication(unittest.TestCase):
         self.archive.with_name(self.archive.name + ".sha256").write_text(sha + "  " + self.archive.name + "\n")
         self.proof = {
             "schema": "quipu.repository-share-producer/v1",
-            "source_repository": "scbrown/yupana",
+            "source_repository": "example-owner/yupana",
             "source_revision": self.revision,
             "release_tag": "v1.2.3",
             "archive_sha256": sha,
@@ -157,6 +160,7 @@ class Publication(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "bounded"):
             verifier.wait("v1.2.3", self.revision, attempts=2, pause=pauses.append, run=run, admitted=True)
+        self.assertEqual(calls[0][calls[0].index("--repo") + 1], "example-owner/yupana")
         self.assertEqual(len(calls), 2)
         self.assertEqual(pauses, [30])
 
@@ -166,7 +170,7 @@ class Publication(unittest.TestCase):
 
         result = verifier.wait("v1.2.3", self.revision, run=forbidden, pause=forbidden)
         self.assertEqual(result, {
-            "status": "NOT_ADMITTED", "source_repository": "scbrown/yupana",
+            "status": "NOT_ADMITTED", "source_repository": "example-owner/yupana",
             "release_tag": "v1.2.3", "source_revision": self.revision,
         })
         with self.assertRaisesRegex(ValueError, "invalid release identity"):
@@ -213,9 +217,27 @@ class Publication(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "admission"):
                 verifier.publisher_admitted(value)
 
+    def test_repository_identity_is_required_and_owner_independent(self):
+        for value in ("new-owner/renamed-repo", "another.owner/project"):
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": value}):
+                self.assertEqual(publisher.repository_identity(), value)
+                self.assertEqual(verifier.main(["--admission"])["source_repository"], value)
+                self.assertEqual(builder.repository_identity(), value)
+        for value in ("", "owner", "owner/repo/extra", "--repo", "owner/repo;cmd"):
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": value}):
+                with self.assertRaisesRegex(ValueError, "GITHUB_REPOSITORY"):
+                    publisher.repository_identity()
+
+    def test_pendant_scripts_have_no_hardcoded_owner(self):
+        for name in ("publish_repository_share.py", "verify-repository-share.py", "build-repository-share.py"):
+            source = (ROOT / name).read_text()
+            self.assertIn("repository_identity()", source)
+            self.assertNotRegex(source, r'["\'][A-Za-z0-9_.-]+/yupana["\']')
+
     def test_release_workflow_binds_admission_before_readback(self):
         workflow = (ROOT.parent / ".github/workflows/release.yml").read_text()
         job = workflow.split("  repository-pendant:\n", 1)[1]
+        self.assertIn("GITHUB_REPOSITORY: ${{ github.repository }}", job)
         self.assertIn("TRUSTED_REPOSITORY_SHARE_ENABLED: ${{ vars.TRUSTED_REPOSITORY_SHARE_ENABLED }}", job)
         self.assertIn("id: publisher\n        run: python3 scripts/verify-repository-share.py --admission", job)
         self.assertIn("if: steps.publisher.outputs.admitted == 'true'", job)

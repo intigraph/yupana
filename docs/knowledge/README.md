@@ -65,3 +65,9 @@ Yupana query names use the `yupana_repository_` prefix so importing another
 repository pendant does not reuse these names. Fresh indexing explicitly uses
 `yupana`; the release builder must resolve every curated pointer in that actual
 private index. Historical `hank` identifiers are not renamed or aliased here.
+
+Pendant production and readback require `GITHUB_REPOSITORY` (`owner/repository`).
+GitHub Actions supplies `${{ github.repository }}`; trusted dispatchers must pass
+the same release repository. Provenance checks and asset downloads use this
+identity, so repository transfers do not redirect readback to a former owner.
+An admitted release with missing assets still fails after the bounded wait.
