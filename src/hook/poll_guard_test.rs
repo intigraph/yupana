@@ -159,3 +159,63 @@ fn off_mode_never_speaks() {
         Outcome::Allow
     );
 }
+
+#[test]
+fn poll_mode_override_is_scoped_and_preserves_exemptions() {
+    let policy = crate::policy::PolicyConfig {
+        mode: Mode::Advise,
+        poll_mode: Some(Mode::Enforce),
+        ..Default::default()
+    };
+    let decide = |tier, cmd, agent| {
+        evaluate(
+            &catalogue(tier),
+            cmd,
+            Some(agent),
+            false,
+            policy.effective_poll_mode(),
+        )
+    };
+    assert!(matches!(
+        decide("block", "gh run watch 1", "worker"),
+        Outcome::Deny(_)
+    ));
+    assert!(matches!(
+        decide("warn", "gh run watch 1", "worker"),
+        Outcome::Notify(_)
+    ));
+    assert_eq!(
+        decide("block", "gh run watch 1", "eph-example"),
+        Outcome::Allow
+    );
+    assert_eq!(decide("block", "gh pr checks 1", "worker"), Outcome::Allow);
+    assert!(!crate::constraint::ConstraintClass::Hard.blocks(policy.mode));
+    assert_eq!(policy.status_for(None).poll_mode, Some(Mode::Enforce));
+}
+
+#[test]
+fn unset_poll_mode_preserves_all_ambient_decisions() {
+    for mode in [Mode::Off, Mode::Advise, Mode::Enforce] {
+        let policy = crate::policy::PolicyConfig {
+            mode,
+            ..Default::default()
+        };
+        assert_eq!(policy.effective_poll_mode(), mode);
+        assert!(serde_json::to_value(policy.status_for(None))
+            .unwrap()
+            .get("poll_mode")
+            .is_none());
+        for tier in ["block", "warn"] {
+            assert_eq!(
+                evaluate(&catalogue(tier), "gh run watch 1", None, false, mode),
+                evaluate(
+                    &catalogue(tier),
+                    "gh run watch 1",
+                    None,
+                    false,
+                    policy.effective_poll_mode()
+                )
+            );
+        }
+    }
+}

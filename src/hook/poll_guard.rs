@@ -13,7 +13,7 @@
 //! (fail toward matching, as `crew-only-guard.sh` does).
 //!
 //! A missing or failed projection is loud fail-open, like every command arm.
-//! The deployment mode is the ceiling; a governed `enforcementTier` may raise
+//! The poll-family mode applies; a governed `enforcementTier` may raise
 //! one policy to block under `advise`, and `off` always disables the arm.
 
 use crate::hook::pre_edit::Outcome;
@@ -83,8 +83,8 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
             ))
         }
     };
-    if config.policy.mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty()
-    {
+    let mode = config.policy.effective_poll_mode();
+    if mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return Outcome::Allow;
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
@@ -101,7 +101,7 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
         command,
         std::env::var("SHANTY_AGENT").ok().as_deref(),
         backgrounded(payload),
-        config.policy.mode,
+        mode,
     )
 }
 
