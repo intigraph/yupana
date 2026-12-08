@@ -11,6 +11,16 @@ use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+// Closing one descriptor does not release a flock while a duplicate remains
+// open (including one inherited during another thread's process spawn).
+struct UnlockOnDrop(File);
+
+impl Drop for UnlockOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Reject a descriptor opened before rotation changed the active spool inode.
 #[cfg(unix)]
 fn is_current(file: &File, spool: &Path) -> io::Result<bool> {
@@ -28,9 +38,12 @@ fn is_current(_file: &File, _spool: &Path) -> io::Result<bool> {
 /// Append one whole record, refusing a stale or currently rotating inode.
 pub(crate) fn append(spool: &Path, bytes: &[u8]) -> io::Result<()> {
     for _ in 0..3 {
-        let mut file = OpenOptions::new().create(true).append(true).open(spool)?;
-        if file.try_lock_shared().is_ok() && is_current(&file, spool)? {
-            return file.write_all(bytes);
+        let file = OpenOptions::new().create(true).append(true).open(spool)?;
+        if file.try_lock_shared().is_ok() {
+            let mut file = UnlockOnDrop(file);
+            if is_current(&file.0, spool)? {
+                return file.0.write_all(bytes);
+            }
         }
     }
     Err(io::Error::new(
@@ -221,6 +234,7 @@ pub(crate) fn rotate(spool: &Path, ceiling: u64) -> anyhow::Result<()> {
         .write(true)
         .open(dir.join("rotation.lock"))?;
     lock.try_lock()?;
+    let _lock = UnlockOnDrop(lock);
     // A competing rotator may already have installed a small live file.
     if fs::metadata(spool)?.len() <= ceiling {
         return Ok(());
@@ -229,6 +243,7 @@ pub(crate) fn rotate(spool: &Path, ceiling: u64) -> anyhow::Result<()> {
     match File::open(&old) {
         Ok(file) => {
             file.try_lock()?;
+            let _file = UnlockOnDrop(file);
             archive(&old, &dir)?;
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
@@ -236,7 +251,8 @@ pub(crate) fn rotate(spool: &Path, ceiling: u64) -> anyhow::Result<()> {
     }
     let current = File::open(spool)?;
     current.try_lock()?;
-    if current.metadata()?.len() <= ceiling || !is_current(&current, spool)? {
+    let current = UnlockOnDrop(current);
+    if current.0.metadata()?.len() <= ceiling || !is_current(&current.0, spool)? {
         return Ok(());
     }
     fs::rename(spool, &old)?;

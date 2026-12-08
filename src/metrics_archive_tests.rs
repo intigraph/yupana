@@ -1,6 +1,31 @@
 use super::*;
 
 #[test]
+#[cfg(unix)]
+fn lock_scope_releases_shared_and_exclusive_locks_despite_duplicate_descriptors() {
+    for shared in [false, true] {
+        let (_root, spool) = fixture();
+        let file = File::create(&spool).unwrap();
+        if shared {
+            file.try_lock_shared().unwrap();
+        } else {
+            file.try_lock().unwrap();
+        }
+        // A duplicate models the open file description inherited by a child.
+        let duplicate = file.try_clone().unwrap();
+        let contender = File::open(&spool).unwrap();
+        drop(file);
+        assert!(matches!(
+            contender.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        drop(UnlockOnDrop(duplicate));
+        contender.try_lock().unwrap();
+        contender.unlock().unwrap();
+    }
+}
+
+#[test]
 fn active_appender_prevents_rotation_and_stale_descriptor_is_rejected() {
     let (_root, spool) = fixture();
     fs::write(&spool, b"{\"ts\":1}\n").unwrap();
