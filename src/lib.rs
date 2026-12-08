@@ -87,6 +87,7 @@ pub mod landing_admission;
 pub mod mcp;
 pub mod metrics;
 pub mod metrics_archive;
+mod metrics_last;
 pub mod outbound;
 pub mod outbound_cli;
 pub mod plate;

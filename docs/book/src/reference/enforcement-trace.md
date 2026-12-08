@@ -27,6 +27,17 @@ that fired identically at different points produced byte-identical records.
 `~/.local/state/yupana/metrics.jsonl`. One JSON object per line, appended, rotated
 to `.jsonl.old` at 64 MiB.
 
+After each successful append, Yupana atomically replaces a small per-kind firing
+receipt beside the spool: `metrics.last/<kind>.ts` contains Unix seconds. A custom
+spool uses the same path with its extension replaced by `.last`. The shipped hook
+bundle reads these receipts using the same path precedence as the writer, so a
+busy Bash stream or spool rotation cannot hide a recent edit evaluation. Missing,
+unreadable or malformed receipts mean unknown; an old timestamp remains old and
+the checker classifies it as silent using the hook's existing age limit. Receipt
+writes are best effort and never change a guard decision. Existing installations
+need a real event of each kind after upgrading before its receipt is available;
+spool history is not manufactured into a fresh receipt.
+
 Before replacing `.old`, rotation saves its exact bytes as a dated gzip archive
 keyed by SHA-256. It also archives the newly rotated slot. Archives live outside
 the spool directory: `~/.local/state/yupana-archive/metrics.jsonl/` for the default

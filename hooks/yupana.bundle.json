@@ -17,7 +17,7 @@
     "opencode"
    ],
    "evidence": {
-    "command": "python3 -c 'PATHS=['\"'\"'~/.local/state/yupana/metrics.jsonl'\"'\"']\nFIELD='\"'\"'ts'\"'\"'\nWANT=('\"'\"'session_start_invoked'\"'\"',)\nimport sys,os,json,glob,datetime as d\nbest=None\nfor p in PATHS:\n for path in glob.glob(os.path.expanduser(p)):\n  try:\n   f=open(path,'\"'\"'rb'\"'\"'); f.seek(0,2); f.seek(max(0,f.tell()-262144)); lines=f.read().splitlines(); f.close()\n  except OSError: continue\n  for l in reversed(lines):\n   try: r=json.loads(l)\n   except Exception: continue\n   if WANT and r.get('\"'\"'kind'\"'\"') not in WANT and r.get('\"'\"'event_type'\"'\"') not in WANT: continue\n   v=r.get(FIELD)\n   if isinstance(v,(int,float)): t=int(v)\n   elif isinstance(v,str): t=int(d.datetime.fromisoformat(v[:19]).replace(tzinfo=d.timezone.utc).timestamp())\n   else: continue\n   best=t if best is None else max(best,t); break\nif best is None: sys.exit(1)\nprint(best)\n'",
+    "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"session_start_invoked.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
     "max_age_seconds": 86400
    }
   },
@@ -31,7 +31,7 @@
     "opencode"
    ],
    "evidence": {
-    "command": "python3 -c 'PATHS=['\"'\"'~/.local/state/yupana/metrics.jsonl'\"'\"']\nFIELD='\"'\"'ts'\"'\"'\nWANT=('\"'\"'guard'\"'\"',)\nimport sys,os,json,glob,datetime as d\nbest=None\nfor p in PATHS:\n for path in glob.glob(os.path.expanduser(p)):\n  try:\n   f=open(path,'\"'\"'rb'\"'\"'); f.seek(0,2); f.seek(max(0,f.tell()-262144)); lines=f.read().splitlines(); f.close()\n  except OSError: continue\n  for l in reversed(lines):\n   try: r=json.loads(l)\n   except Exception: continue\n   if WANT and r.get('\"'\"'kind'\"'\"') not in WANT and r.get('\"'\"'event_type'\"'\"') not in WANT: continue\n   v=r.get(FIELD)\n   if isinstance(v,(int,float)): t=int(v)\n   elif isinstance(v,str): t=int(d.datetime.fromisoformat(v[:19]).replace(tzinfo=d.timezone.utc).timestamp())\n   else: continue\n   best=t if best is None else max(best,t); break\nif best is None: sys.exit(1)\nprint(best)\n'",
+    "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"guard.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
     "max_age_seconds": 900
    }
   },
@@ -51,7 +51,7 @@
     "claude"
    ],
    "evidence": {
-    "command": "python3 -c 'PATHS=['\"'\"'~/.local/state/yupana/metrics.jsonl'\"'\"']\nFIELD='\"'\"'ts'\"'\"'\nWANT=('\"'\"'action_outcome'\"'\"',)\nimport sys,os,json,glob,datetime as d\nbest=None\nfor p in PATHS:\n for path in glob.glob(os.path.expanduser(p)):\n  try:\n   f=open(path,'\"'\"'rb'\"'\"'); f.seek(0,2); f.seek(max(0,f.tell()-262144)); lines=f.read().splitlines(); f.close()\n  except OSError: continue\n  for l in reversed(lines):\n   try: r=json.loads(l)\n   except Exception: continue\n   if WANT and r.get('\"'\"'kind'\"'\"') not in WANT and r.get('\"'\"'event_type'\"'\"') not in WANT: continue\n   v=r.get(FIELD)\n   if isinstance(v,(int,float)): t=int(v)\n   elif isinstance(v,str): t=int(d.datetime.fromisoformat(v[:19]).replace(tzinfo=d.timezone.utc).timestamp())\n   else: continue\n   best=t if best is None else max(best,t); break\nif best is None: sys.exit(1)\nprint(best)\n'",
+    "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"action_outcome.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
     "max_age_seconds": 900
    }
   },
@@ -63,7 +63,7 @@
     "claude"
    ],
    "evidence": {
-    "command": "python3 -c 'PATHS=['\"'\"'~/.local/state/yupana/metrics.jsonl'\"'\"']\nFIELD='\"'\"'ts'\"'\"'\nWANT=('\"'\"'action_outcome'\"'\"',)\nimport sys,os,json,glob,datetime as d\nbest=None\nfor p in PATHS:\n for path in glob.glob(os.path.expanduser(p)):\n  try:\n   f=open(path,'\"'\"'rb'\"'\"'); f.seek(0,2); f.seek(max(0,f.tell()-262144)); lines=f.read().splitlines(); f.close()\n  except OSError: continue\n  for l in reversed(lines):\n   try: r=json.loads(l)\n   except Exception: continue\n   if WANT and r.get('\"'\"'kind'\"'\"') not in WANT and r.get('\"'\"'event_type'\"'\"') not in WANT: continue\n   v=r.get(FIELD)\n   if isinstance(v,(int,float)): t=int(v)\n   elif isinstance(v,str): t=int(d.datetime.fromisoformat(v[:19]).replace(tzinfo=d.timezone.utc).timestamp())\n   else: continue\n   best=t if best is None else max(best,t); break\nif best is None: sys.exit(1)\nprint(best)\n'",
+    "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"action_outcome.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
     "max_age_seconds": 900
    }
   },
@@ -75,7 +75,7 @@
     "codex"
    ],
    "evidence": {
-    "command": "python3 -c 'PATHS=['\"'\"'~/.local/state/yupana/metrics.jsonl'\"'\"']\nFIELD='\"'\"'ts'\"'\"'\nWANT=('\"'\"'guard'\"'\"',)\nimport sys,os,json,glob,datetime as d\nbest=None\nfor p in PATHS:\n for path in glob.glob(os.path.expanduser(p)):\n  try:\n   f=open(path,'\"'\"'rb'\"'\"'); f.seek(0,2); f.seek(max(0,f.tell()-262144)); lines=f.read().splitlines(); f.close()\n  except OSError: continue\n  for l in reversed(lines):\n   try: r=json.loads(l)\n   except Exception: continue\n   if WANT and r.get('\"'\"'kind'\"'\"') not in WANT and r.get('\"'\"'event_type'\"'\"') not in WANT: continue\n   v=r.get(FIELD)\n   if isinstance(v,(int,float)): t=int(v)\n   elif isinstance(v,str): t=int(d.datetime.fromisoformat(v[:19]).replace(tzinfo=d.timezone.utc).timestamp())\n   else: continue\n   best=t if best is None else max(best,t); break\nif best is None: sys.exit(1)\nprint(best)\n'",
+    "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"guard.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
     "max_age_seconds": 900
    }
   },
