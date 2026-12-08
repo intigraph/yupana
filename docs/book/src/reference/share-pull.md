@@ -181,11 +181,11 @@ that reformats on the way through, even pretty-printing the manifest, produces a
 
 ## What `pull` does NOT take, and why
 
-**A `.qpack.db`, and a bundle archive.** Both are refused by name, with the command that does work:
+**A packed quipu pendant (a `.qpack.db` file), and a bundle archive.** Both are refused by name, with the command that does work:
 
 ```console
 $ yupana share pull ./graph1.qpack.db --to http://quipu.example
-Error: share error: ./graph1.qpack.db is a packed graph (`.qpack.db`), and yupana cannot load it:
+Error: share error: ./graph1.qpack.db is a packed quipu pendant (`.qpack.db`), and yupana cannot load it:
 quipu's `unpack`/`pack` exist only on the CLI against a LOCAL store, and yupana talks to a quipu
 SERVER over HTTP. Load it with the quipu CLI on the machine holding the store:
     quipu pack --verify ./graph1.qpack.db
@@ -195,8 +195,8 @@ SERVER over HTTP. Load it with the quipu CLI on the machine holding the store:
 This is an architectural fact rather than a missing feature. Quipu's `pack`/`unpack` have no REST
 route — they operate on a local store file — and Yupana has no local store: every Quipu interaction
 it has, including `promote` and the policy projection, is HTTP to an endpoint whose database lives
-somewhere else. There is no honest way for Yupana to unpack a pack, and a verb that accepted one and
-failed at the far end would be worse than one that says so up front.
+somewhere else. There is no honest way for Yupana to unpack a packed pendant, and a verb that accepted
+one and failed at the far end would be worse than one that says so up front.
 
 The refusal names commands that run. Yupana emits **no** suggestion it has not made runnable: every
 emitted command names an absolute path to the running binary and the endpoint that just worked, and

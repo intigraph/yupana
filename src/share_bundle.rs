@@ -118,15 +118,16 @@ pub(crate) fn verify(bundle: &Bundle) -> Result<()> {
 /// Read a bundle from a directory, or over HTTP from a base URL that serves the
 /// three files beneath it.
 ///
-/// **A `.qpack.db` and a bundle ARCHIVE are refused, by name, with the command
-/// that does work.** That refusal is an architectural fact and not a gap:
-/// quipu's `unpack` and `pack --verify` exist ONLY on the CLI — measured
-/// 2026-09-05, there is no `/unpack` or `/pack` route in quipu's server — and
-/// they operate on a local store file. Yupana has no local store; every quipu
-/// interaction it has is HTTP to an endpoint whose database lives on another
-/// host. So there is no honest way for yupana to unpack a pack, and pretending
-/// otherwise would mean shipping a verb that fails at the far end for a reason
-/// the caller cannot act on.
+/// **A packed quipu pendant (a `.qpack.db` file) and a bundle ARCHIVE are
+/// refused, by name, with the command that does work.** That refusal is an
+/// architectural fact and not a gap: quipu's `unpack` and `pack --verify`
+/// exist ONLY on the CLI — measured 2026-09-05, there is no `/unpack` or
+/// `/pack` route in quipu's server — and they operate on a local store file.
+/// Yupana has no local store; every quipu interaction it has is HTTP to an
+/// endpoint whose database lives on another host. So there is no honest way
+/// for yupana to unpack a packed pendant, and pretending otherwise would mean
+/// shipping a verb that fails at the far end for a reason the caller cannot
+/// act on.
 pub(crate) fn read(source: &str) -> Result<Bundle> {
     if source.starts_with("http://") || source.starts_with("https://") {
         return read_http(source);
@@ -163,7 +164,7 @@ pub(crate) fn read(source: &str) -> Result<Bundle> {
 fn unsupported_local_artifact(path: &Path) -> Error {
     let shown = path.display();
     let what = if path.extension().is_some_and(|e| e == "db") {
-        "a packed graph (`.qpack.db`)"
+        "a packed quipu pendant (`.qpack.db`)"
     } else {
         "a file"
     };
