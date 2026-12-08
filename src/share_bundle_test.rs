@@ -123,7 +123,8 @@ fn a_directory_without_a_manifest_is_refused_by_name() {
     );
 }
 
-/// A `.qpack.db` is refused, and the refusal hands over commands that WORK.
+/// A packed quipu pendant (a `.qpack.db` file) is refused, and the refusal
+/// hands over commands that WORK.
 ///
 /// The refusal exists because quipu's `unpack`/`pack` have no REST route
 /// (measured 2026-09-05) and operate on a local store, while yupana only ever
@@ -131,14 +132,17 @@ fn a_directory_without_a_manifest_is_refused_by_name() {
 /// leave the reader with an artifact and no route; naming the CLI is the whole
 /// value of the branch.
 #[test]
-fn a_qpack_is_refused_with_the_commands_that_do_work() {
+fn a_packed_pendant_is_refused_with_the_commands_that_do_work() {
     let dir = tempfile::tempdir().unwrap();
     let pack = dir.path().join("graph1.qpack.db");
     std::fs::write(&pack, b"not really a pack").unwrap();
-    let err = read(pack.to_str().unwrap()).expect_err("a pack is not a bundle");
+    let err = read(pack.to_str().unwrap()).expect_err("a packed pendant is not a bundle");
     let msg = err.to_string();
     assert!(msg.contains("quipu pack --verify"), "{msg}");
     assert!(msg.contains("quipu unpack"), "{msg}");
+    // The artifact is named by its current name; the file extension is the
+    // compatibility identifier quipu still writes.
+    assert!(msg.contains("packed quipu pendant (`.qpack.db`)"), "{msg}");
     // The path must be substituted into the suggestion, not described.
     assert!(msg.contains(pack.to_str().unwrap()), "{msg}");
 }
