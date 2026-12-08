@@ -318,9 +318,9 @@ that reformats on the way through, even pretty-printing the manifest, produces a
 </tbody></table>
 </div>
 <h2 id="what-pull-does-not-take-and-why"><a class="header" href="#what-pull-does-not-take-and-why">What <code>pull</code> does NOT take, and why</a></h2>
-<p><strong>A <code>.qpack.db</code>, and a bundle archive.</strong> Both are refused by name, with the command that does work:</p>
+<p><strong>A packed quipu pendant (a <code>.qpack.db</code> file), and a bundle archive.</strong> Both are refused by name, with the command that does work:</p>
 <pre><code class="language-console">$ yupana share pull ./graph1.qpack.db --to http://quipu.example
-Error: share error: ./graph1.qpack.db is a packed graph (`.qpack.db`), and yupana cannot load it:
+Error: share error: ./graph1.qpack.db is a packed quipu pendant (`.qpack.db`), and yupana cannot load it:
 quipu's `unpack`/`pack` exist only on the CLI against a LOCAL store, and yupana talks to a quipu
 SERVER over HTTP. Load it with the quipu CLI on the machine holding the store:
     quipu pack --verify ./graph1.qpack.db
@@ -329,8 +329,8 @@ SERVER over HTTP. Load it with the quipu CLI on the machine holding the store:
 <p>This is an architectural fact rather than a missing feature. Quipu's <code>pack</code>/<code>unpack</code> have no REST
 route — they operate on a local store file — and Yupana has no local store: every Quipu interaction
 it has, including <code>promote</code> and the policy projection, is HTTP to an endpoint whose database lives
-somewhere else. There is no honest way for Yupana to unpack a pack, and a verb that accepted one and
-failed at the far end would be worse than one that says so up front.</p>
+somewhere else. There is no honest way for Yupana to unpack a packed pendant, and a verb that accepted
+one and failed at the far end would be worse than one that says so up front.</p>
 <p>The refusal names commands that run. Yupana emits <strong>no</strong> suggestion it has not made runnable: every
 emitted command names an absolute path to the running binary and the endpoint that just worked, and
 the test suite parses each one with the real CLI definition rather than asserting on its spelling.</p>
