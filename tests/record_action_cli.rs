@@ -74,7 +74,7 @@ fn signed_allow_refuse_and_unknown_preserve_gate_and_action_facts() {
         let records = rows(root.path());
         assert_eq!(records.len(), 1);
         let row = &records[0];
-        verify(row, key.public_key().as_ref()).unwrap();
+        assert!(verify(row, key.public_key().as_ref()));
         assert_eq!(row.item.as_deref(), Some("issue-7"));
         assert_eq!(row.repo, "owner/project");
         assert_eq!(row.sha, "a".repeat(40));
@@ -93,7 +93,7 @@ fn signed_allow_refuse_and_unknown_preserve_gate_and_action_facts() {
         );
         let mut changed = row.clone();
         changed.scope_provenance["pr"] = 18.into();
-        assert!(verify(&changed, key.public_key().as_ref()).is_err());
+        assert!(!verify(&changed, key.public_key().as_ref()));
     }
 }
 
