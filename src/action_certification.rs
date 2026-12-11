@@ -21,6 +21,10 @@ pub const CANONICALIZATION: &str = "serde-json-struct-order/v1";
 mod verification;
 pub use verification::verify;
 
+#[path = "action_record.rs"]
+mod recording;
+pub use recording::RecordActionArgs;
+
 #[derive(Debug, clap::Args)]
 pub struct CertifyArgs {
     /// Path to the existing PKCS#8 verifier key.

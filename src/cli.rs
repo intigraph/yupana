@@ -303,6 +303,9 @@ enum Commands {
     },
     #[cfg(feature = "quipu")]
     Certify(crate::action_certification::CertifyArgs),
+    /// Silently record an off-hook gate decision from stdin (never authorizes it).
+    #[cfg(feature = "quipu")]
+    RecordAction(crate::action_certification::RecordActionArgs),
     /// Pull a Quipu share into the graph yupana reads, see what policy it
     /// would contribute, and admit it deliberately. Never promotes implicitly.
     #[cfg(feature = "quipu")]
@@ -372,6 +375,11 @@ impl Cli {
             }
             #[cfg(feature = "quipu")]
             Commands::Certify(args) => args.run(),
+            #[cfg(feature = "quipu")]
+            Commands::RecordAction(args) => {
+                args.run(self.tenant.as_deref());
+                Ok(())
+            }
             #[cfg(feature = "quipu")]
             Commands::Share(args) => Ok(args.run(self.quipu_endpoint().as_deref())?),
             Commands::Serve { http, read_only } => self.serve(*http, *read_only).await,

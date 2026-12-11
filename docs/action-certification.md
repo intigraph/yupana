@@ -47,3 +47,33 @@ come from an independently trusted registration. Verification checks the
 signature and derived decision fields; it does not establish the truth of
 the signer's observations. Exact-target admission has additional requirements
 described in [the admission contract](design/landing-admission.md).
+
+## Recording an off-hook gate decision
+
+With the `quipu` feature, an external guarded merge can call `record-action`
+after evaluating its gate. Pass the same action JSON accepted by `certify`,
+plus a positive integer `pr` and `gate_decision` (`allow`, `refuse`, or `unknown`).
+Use the full 40-character head commit in `sha`, the destination in `ref`, and
+an object for `scope_provenance`. Keep `record_id` stable across retries of the
+same observation; a different observation needs a new ID.
+
+```sh
+yupana record-action --key-path yupana-signing.pk8 \
+  --spool action-certifications.jsonl --tenant worker < merge-action.json
+```
+
+The explicit key and spool paths should match the guard's configured paths.
+`--tenant` overrides the input tenant when supplied. The adapter preserves the
+ordered checks and appends a `gate-permitted` check: only `allow` satisfies it.
+It stores `pr` and `gate_decision` in the signed `scope_provenance`. Both refused
+and unknown attempts therefore remain uncertified even with no caller checks.
+An allowed gate with a failed caller check also remains uncertified.
+
+For valid command-line arguments, this bookkeeping command exits zero and writes
+nothing to stdout or stderr, including on malformed JSON, missing or invalid
+keys, spool failures and conflicting record IDs. It never creates a signing key,
+contacts a service or executes a merge. An identical retry produces one spool
+row; a conflicting retry preserves the original. Exit zero is **not** proof of
+persistence: consumers must inspect the spool separately. The caller must retain
+its own gate decision regardless of recording success. Use `certify` for explicit
+error reporting during diagnostics.
