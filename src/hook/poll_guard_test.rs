@@ -24,7 +24,7 @@ fn row(policy: &str, pattern: &str, extra: &[(&str, &str)]) -> serde_json::Value
 /// The three policies the backtest on aegis-0zz3 measured.
 fn catalogue(tier: &str) -> Vec<crate::project_poll::PollPolicy> {
     let t = [("tier", tier)];
-    let watch = r"gh\s+pr\s+checks\b[^|;&\n]*\s--watch\b|gh\s+run\s+watch\b|(^|[;&|(\s])watch\s+(-\S+(\s+[^-\s]\S*)?\s+)*gh\s";
+    let watch = r"gh\s+pr\s+checks\b[^|;&\n]*\s--watch\b|gh\s+run\s+watch\b|(^|[;&|(\s])watch\s+(-[^\s;&|]+(\s+[^-\s;&|][^\s;&|]*)?\s+)*gh\s";
     let mut rows = vec![row("http://x/no_status_watch", watch, &t)];
     for p in [
         r"\b(while|until)\b|\bfor\b[^;\n]*\bin\s+(\$\(seq\b|\{\d+\.\.)",
@@ -77,7 +77,18 @@ fn watch_wrappers_with_option_values_follow_policy_modes() {
             }
         }
     }
-    for cmd in ["gh pr checks 1", "gh run list", "watch -n 30 git status"] {
+    for cmd in [
+        "gh pr checks 1",
+        "gh run list",
+        "watch -n 30 git status",
+        // An option or its value must not swallow a shell separator: the gh
+        // read after it is a separate one-shot command, not the watched one.
+        "watch -t date; gh pr checks 1",
+        "watch -t; gh pr checks 1",
+        "watch -n 5 date && gh run list",
+        "watch -n 5 date | gh run list",
+        "watch -n 5 date & gh pr checks 1",
+    ] {
         for mode in [Mode::Advise, Mode::Enforce] {
             assert_eq!(
                 evaluate(&catalogue("block"), cmd, Some("worker"), false, mode),
