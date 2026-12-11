@@ -192,6 +192,12 @@ Yupana owns the observation and evaluation mechanism.</p>
 successful command or a newly created work item. Deep investigation without a
 matching command stays silent. Missing session identity cannot establish an
 ordering and stays silent as well.</p>
+<p>Git transport observations (<code>push</code>, <code>pull</code>, and <code>fetch</code>) resolve explicitly
+named remotes from the command's working directory, including literal <code>cd</code> and
+<code>git -C</code> paths. Repository targets use <code>owner/name</code> from the configured URL;
+push observations use the push URL. Unresolved remotes, ambiguous directories,
+and implicit remote selection abstain rather than reporting a remote name such
+as <code>origin</code> as a repository. This observation lookup does not change enforcement.</p>
 <h2 id="policy-data"><a class="header" href="#policy-data">Policy data</a></h2>
 <p>This is a separate <code>trajectory_policies</code> channel in the existing projection,
 using the existing <code>Policy</code>, <code>Selector</code> and <code>Predicate</code> classes. A Policy with
