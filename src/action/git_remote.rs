@@ -39,7 +39,7 @@ pub(super) fn attribute(words: &[&str], directory: Option<&Path>, action: &mut A
             ) => {
                 operands.next();
             }
-            Some(word) if word.starts_with('-') => continue,
+            Some(word) if word.starts_with('-') => {}
             other => break other,
         }
     };
