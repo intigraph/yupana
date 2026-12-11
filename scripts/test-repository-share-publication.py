@@ -304,13 +304,15 @@ def load_tests(loader, tests, pattern):
 class CommandStderr(unittest.TestCase):
     """A failed tool's own stderr must reach this process's stderr."""
 
+    command = staticmethod(publisher.command)
+
     def run_command(self, code):
         import contextlib
         import io
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             try:
-                return publisher.command([sys.executable, "-c", code]), err.getvalue(), None
+                return self.command([sys.executable, "-c", code]), err.getvalue(), None
             except subprocess.CalledProcessError as error:
                 return None, err.getvalue(), error
 
@@ -333,6 +335,39 @@ class CommandStderr(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(out, "ok\n")
         self.assertEqual(err, "")
+
+
+class BuilderCommandStderr(CommandStderr):
+    command = staticmethod(builder.command)
+
+    def test_child_diagnostic_redacted_before_tail_and_without_argv(self):
+        import contextlib
+        import io
+        multiline = "fixture-secret-start\n" + "x" * 20000 + "\nfixture-secret-end"
+        error = subprocess.CalledProcessError(7, ["private-command", "private-argument"], stderr=(
+            multiline + "\n"
+            "Authorization: Bearer fixture-bearer password=fixture-pass "
+            "https://fixture-user:fixture-password@example.org/ ghp_fixturetoken "
+            "fixture-env-value\nRuntimeError: owl:sameAs alias published"))
+        captured = io.StringIO()
+        with patch.dict(os.environ, {"FIXTURE_SECRET": "fixture-env-value", "MULTILINE_SECRET": multiline}), \
+                patch.object(subprocess, "run", side_effect=error), contextlib.redirect_stderr(captured):
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                self.command(["private-command", "private-argument"])
+        self.assertIs(raised.exception, error)
+        output = captured.getvalue()
+        self.assertIn("RuntimeError: owl:sameAs alias published", output)
+        self.assertIn("[REDACTED]", output)
+        self.assertNotIn("fixture-secret-end", output)
+        self.assertNotIn("x" * 100, output)
+        for secret in ("fixture-bearer", "fixture-pass", "fixture-user", "fixture-password",
+                       "ghp_fixturetoken", "fixture-env-value", "private-command", "private-argument"):
+            self.assertNotIn(secret, output)
+        self.assertLess(len(output), 8500)
+
+
+class PublisherRedaction(BuilderCommandStderr):
+    command = staticmethod(publisher.command)
 
 
 if __name__ == "__main__":

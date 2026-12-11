@@ -17,6 +17,7 @@ import tarfile
 import subprocess
 
 from repository_identity import repository_identity
+from repository_share_diagnostics import report_failure
 
 
 def isolated_environment(private):
@@ -47,7 +48,11 @@ def receiver_shapes(tooling):
 def command(args, *, env=None, cwd=None):
     if env is None and cwd is not None:
         env = isolated_environment(cwd)
-    return subprocess.run([str(v) for v in args], check=True, capture_output=True, text=True, env=env, cwd=cwd).stdout
+    try:
+        return subprocess.run([str(v) for v in args], check=True, capture_output=True, text=True, env=env, cwd=cwd).stdout
+    except subprocess.CalledProcessError as error:
+        report_failure(error)
+        raise
 
 
 def local_mcp(binary, database, calls):
