@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 
 from repository_identity import repository_identity
+from repository_share_diagnostics import report_failure
 MEMBERS = {"export.nt", "export.ttl", "payload.nq", "manifest.json", "manifest.ttl", "shapes.ttl", "queries.ttl"}
 
 
@@ -22,12 +23,7 @@ def command(args):
     try:
         return subprocess.run([str(v) for v in args], check=True, capture_output=True, text=True).stdout
     except subprocess.CalledProcessError as error:
-        # Print the failing tool's own (bounded) stderr before re-raising. The
-        # traceback alone names the command but not why it failed, and the
-        # caller keeps only this process's stderr.
-        detail = (error.stderr or "").strip()[-8192:]
-        if detail:
-            print(f"{Path(str(error.cmd[0])).name} exited {error.returncode}: {detail}", file=sys.stderr)
+        report_failure(error)
         raise
 
 
