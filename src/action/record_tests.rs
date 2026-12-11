@@ -73,7 +73,14 @@ fn existing_non_landing_git_observations_are_preserved() {
         let rows = resolve_records(&format!(
             "git {verb} https://forge.example/owner/project.git"
         ));
-        assert_eq!(rows[0].target.as_deref(), Some("project"));
+        assert_eq!(
+            rows[0].target.as_deref(),
+            Some(if verb == "clone" {
+                "project"
+            } else {
+                "owner/project"
+            })
+        );
         assert_eq!(rows[0].verb.as_deref(), Some(verb));
     }
 }
@@ -156,12 +163,12 @@ fn literal_cd_resolves_the_named_remote_without_leaking_from_a_subshell() {
         .iter()
         .filter(|row| row.verb.as_deref() == Some("push"))
         .collect();
-    assert_eq!(pushes[0].args.as_ref().unwrap()["repo"], "inner");
+    assert_eq!(pushes[0].args.as_ref().unwrap()["repo"], "owner/inner");
     assert_eq!(pushes[0].args.as_ref().unwrap()["git_ref"], "main");
     assert!(!pushes[1].is_known());
     assert_eq!(pushes[1].args.as_ref().unwrap()["git_ref"], "topic");
     let rows = resolve_records_at("git -C inner push origin topic:release", temp.path());
-    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "inner");
+    assert_eq!(rows[0].args.as_ref().unwrap()["repo"], "owner/inner");
     assert_eq!(rows[0].args.as_ref().unwrap()["git_ref"], "release");
 }
 
@@ -196,15 +203,15 @@ fn conditional_cd_tracks_success_failure_and_unknown_joins() {
     let root = temp.path().join("root");
     for (command, expected) in [
         ("cd /nonexistent || gh pr close 17", Some("root")),
-        ("cd outer && git push origin main", Some("outer")),
+        ("cd outer && git push origin main", Some("owner/outer")),
         ("cd outer || cd inner; git push origin main", None),
         ("cd outer && cd inner; git push origin main", None),
         (
             "if test -d outer; then cd outer; fi; git push origin main",
             None,
         ),
-        ("(cd outer); git push origin main", Some("root")),
-        ("cd outer | cat; git push origin main", Some("root")),
+        ("(cd outer); git push origin main", Some("owner/root")),
+        ("cd outer | cat; git push origin main", Some("owner/root")),
     ] {
         let rows = resolve_records_at(command, &root);
         let action = rows.last().unwrap();
@@ -253,5 +260,77 @@ fn method_aliases_obey_last_occurrence_in_either_order() {
                 "{command}"
             );
         }
+    }
+}
+
+#[test]
+fn git_transport_remote_names_are_never_repository_names() {
+    let root = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(root.path())
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://forge.example/team/project.git",
+    ]);
+    git(&[
+        "remote",
+        "add",
+        "upstream",
+        "git@forge.example:other/source.git",
+    ]);
+    git(&[
+        "remote",
+        "set-url",
+        "--push",
+        "origin",
+        "git@forge.example:fork/project.git",
+    ]);
+    for (verb, remote, expected) in [
+        ("push", "origin", Some("fork/project")),
+        ("pull", "origin", Some("team/project")),
+        ("fetch", "upstream", Some("other/source")),
+        ("fetch", "missing", None),
+        ("pull", "missing", None),
+        ("push", "missing", None),
+        (
+            "fetch",
+            "https://forge.example/direct/repo.git",
+            Some("direct/repo"),
+        ),
+    ] {
+        let command = format!("git {verb} {remote} HEAD");
+        let rows = resolve_records_at(&command, root.path());
+        assert_eq!(rows[0].target.as_deref(), expected, "{command}");
+        assert_eq!(
+            rows[0].target_class,
+            if expected.is_some() {
+                TargetClass::Repo
+            } else {
+                TargetClass::Unknown
+            }
+        );
+        assert_eq!(
+            rows[0]
+                .args
+                .as_ref()
+                .and_then(|args| args.get("repo"))
+                .map(String::as_str),
+            expected
+        );
+    }
+    for verb in ["push", "pull", "fetch"] {
+        assert!(!crate::action::resolve(&format!("git {verb} origin HEAD")).is_known());
+        let rows = resolve_records_at(&format!("git -C . {verb} upstream HEAD"), root.path());
+        assert_eq!(rows[0].target.as_deref(), Some("other/source"));
     }
 }

@@ -256,6 +256,7 @@ pub fn resolve(cmd: &str) -> Action {
             w.iter()
                 .skip(2)
                 .find(|x| !x.starts_with('-'))
+                .filter(|u| sub == "clone" || u.contains(':') || u.starts_with(['.', '/']))
                 .and_then(|u| repo_name(u))
                 .map_or_else(Action::unknown, |r| Action::new(sub, &r, TargetClass::Repo))
         }

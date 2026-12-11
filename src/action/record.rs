@@ -106,6 +106,7 @@ pub fn resolve_records_at(source: &str, root: &std::path::Path) -> Vec<Action> {
         if !args.is_empty() {
             action.args = Some(args);
         }
+        git_remote::attribute(&words, directory.as_deref(), &mut action);
         actions.push(action);
     }
     if actions.is_empty() || parsed.incomplete || !parsed.unresolved.is_empty() {
@@ -119,6 +120,9 @@ mod mutations;
 
 #[path = "directory_flow.rs"]
 mod directory_flow;
+
+#[path = "git_remote.rs"]
+mod git_remote;
 
 fn git_directory(
     words: &[&str],
