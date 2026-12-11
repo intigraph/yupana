@@ -353,7 +353,12 @@ fn action_plate_provenance() {
         let fields: serde_json::Map<String, serde_json::Value> =
             fields.into_iter().map(|(k, v)| (k.into(), v)).collect();
         assert_eq!(fields["item"], "task-1");
-        assert_eq!(fields["plate_at"], 100);
+        assert_eq!(
+            fields.get("plate_at"),
+            (source.is_some() || revision.is_some())
+                .then(|| serde_json::Value::from(100))
+                .as_ref()
+        );
         assert_eq!(
             fields.get("item_source"),
             source.map(serde_json::Value::from).as_ref()

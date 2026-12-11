@@ -105,6 +105,9 @@ pub struct Observation {
 impl Observation {
     /// Fields shared by action and certification records.
     pub fn record_fields(&self) -> Vec<(&'static str, serde_json::Value)> {
+        if self.source.is_none() && self.revision.is_none() {
+            return Vec::new();
+        }
         let mut fields = vec![("plate_at", self.at.into())];
         if let Some(source) = &self.source {
             fields.push(("item_source", source.clone().into()));
@@ -221,6 +224,23 @@ mod tests {
 
     const NOW: u64 = 1_000_000;
     const MAX: u64 = 3600;
+
+    #[test]
+    fn provenance_fields_require_publisher_evidence() {
+        for extra in ["", r#", "source":false, "revision":"bad""#] {
+            let doc = format!(r#"{{"item":"task-1","at":100{extra}}}"#);
+            let plate = parse_details(&doc, 100, 60, None).unwrap();
+            assert_eq!(plate.item.as_deref(), Some("task-1"));
+            assert!(plate.record_fields().is_empty());
+        }
+        for extra in [r#", "source":"dispatch""#, r#", "revision":7"#] {
+            let doc = format!(r#"{{"item":"task-1","at":100{extra}}}"#);
+            let plate = parse_details(&doc, 100, 60, None).unwrap();
+            let fields = plate.record_fields();
+            assert_eq!(fields.len(), 2);
+            assert_eq!(fields[0], ("plate_at", 100.into()));
+        }
+    }
 
     fn doc(item: &str, at: u64) -> String {
         format!(r#"{{"item":"{item}","at":{at},"session":null}}"#)

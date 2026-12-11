@@ -202,5 +202,6 @@ no production handoff is activated by installing this repository.
 Action records and landing certification `scope_provenance` echo the observed
 plate publisher as `item_source` (`anchor`, `dispatch`, or `spawn`), its integer
 `item_revision`, and its Unix write time `plate_at`. Missing or malformed optional
-publisher fields are omitted. Legacy plates retain item attribution and their
-validated write time; session matching and freshness checks still apply.
+publisher fields are omitted. Plates without a valid source or revision retain
+item attribution but emit none of these provenance fields; session matching and
+freshness checks still apply.
