@@ -318,13 +318,6 @@ enum ExportFormat {
     Turtle,
 }
 impl Cli {
-    /// Whether `--verbose` was passed. Consulted by `main` to raise the default
-    /// tracing verbosity (see [`init_tracing`]).
-    #[must_use]
-    pub fn verbose(&self) -> bool {
-        self.verbose
-    }
-
     /// Load configuration honouring the global `--config` override.
     ///
     /// Every command that reads config goes through here, so `--config` is
