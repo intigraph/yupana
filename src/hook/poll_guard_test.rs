@@ -24,7 +24,7 @@ fn row(policy: &str, pattern: &str, extra: &[(&str, &str)]) -> serde_json::Value
 /// The three policies the backtest on aegis-0zz3 measured.
 fn catalogue(tier: &str) -> Vec<crate::project_poll::PollPolicy> {
     let t = [("tier", tier)];
-    let watch = r"gh\s+pr\s+checks\b[^|;&\n]*\s--watch\b|gh\s+run\s+watch\b|(^|[;&|(\s])watch\s+(-\S+\s+)*gh\s";
+    let watch = r"gh\s+pr\s+checks\b[^|;&\n]*\s--watch\b|gh\s+run\s+watch\b|(^|[;&|(\s])watch\s+(-[^\s;&|]+(\s+[^-\s;&|][^\s;&|]*)?\s+)*gh\s";
     let mut rows = vec![row("http://x/no_status_watch", watch, &t)];
     for p in [
         r"\b(while|until)\b|\bfor\b[^;\n]*\bin\s+(\$\(seq\b|\{\d+\.\.)",
@@ -44,6 +44,76 @@ fn catalogue(tier: &str) -> Vec<crate::project_poll::PollPolicy> {
 
 fn verdict(cmd: &str, agent: &str, background: bool, tier: &str) -> Outcome {
     evaluate(&catalogue(tier), cmd, Some(agent), background, Mode::Advise)
+}
+
+#[test]
+fn watch_wrappers_with_option_values_follow_policy_modes() {
+    for cmd in [
+        "watch -n 30 gh pr checks 1",
+        "watch -n 30 gh run list",
+        "watch --interval 5 gh pr checks 1",
+        "watch -d -n 10 gh run view 1",
+        "watch -n30 gh pr checks 1",
+        "watch --interval=5 gh run list",
+        "gh pr checks 1 --watch",
+        "gh run watch 1",
+    ] {
+        for mode in [Mode::Advise, Mode::Enforce] {
+            for tier in ["warn", "block"] {
+                let policies = catalogue(tier);
+                let result = evaluate(&policies, cmd, Some("worker"), false, mode);
+                assert!(
+                    matches!(
+                        (&result, tier),
+                        (Outcome::Notify(_), "warn") | (Outcome::Deny(_), "block")
+                    ),
+                    "{cmd} ({mode:?}, {tier}): {result:?}"
+                );
+                assert_eq!(
+                    evaluate(&policies, cmd, Some("eph-task-example"), false, mode),
+                    Outcome::Allow,
+                    "{cmd}"
+                );
+            }
+        }
+    }
+    for cmd in [
+        "gh pr checks 1",
+        "gh run list",
+        "watch -n 30 git status",
+        // An option or its value must not swallow a shell separator: the gh
+        // read after it is a separate one-shot command, not the watched one.
+        "watch -t date; gh pr checks 1",
+        "watch -t; gh pr checks 1",
+        "watch -n 5 date && gh run list",
+        "watch -n 5 date | gh run list",
+        "watch -n 5 date & gh pr checks 1",
+    ] {
+        for mode in [Mode::Advise, Mode::Enforce] {
+            assert_eq!(
+                evaluate(&catalogue("block"), cmd, Some("worker"), false, mode),
+                Outcome::Allow,
+                "{cmd}"
+            );
+        }
+    }
+}
+
+#[test]
+fn watch_wrapper_long_flag_run_finishes_promptly() {
+    let policies = catalogue("block");
+    let cmd = format!("watch {}gh pr checks 1", "-d ".repeat(200));
+    let start = std::time::Instant::now();
+    assert!(matches!(
+        evaluate(&policies, &cmd, Some("worker"), false, Mode::Enforce),
+        Outcome::Deny(_)
+    ));
+    let unrelated = format!("watch {}git status", "-d ".repeat(200));
+    assert_eq!(
+        evaluate(&policies, &unrelated, Some("worker"), false, Mode::Enforce),
+        Outcome::Allow
+    );
+    assert!(start.elapsed() < std::time::Duration::from_millis(500));
 }
 
 #[test]
