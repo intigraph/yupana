@@ -15,7 +15,12 @@ fn certification_plate_provenance() {
         let plate = crate::plate::parse_details(&doc, 100, 60, None).unwrap();
         assert_eq!(plate.item.as_deref(), Some("task-1"));
         let scope = scope_provenance(serde_json::json!({}), Some(&plate));
-        assert_eq!(scope["plate_at"], 100);
+        assert_eq!(
+            scope.get("plate_at"),
+            (source.is_some() || revision.is_some())
+                .then(|| serde_json::Value::from(100))
+                .as_ref()
+        );
         assert_eq!(
             scope.get("item_source"),
             source.map(serde_json::Value::from).as_ref()
