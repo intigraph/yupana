@@ -46,7 +46,8 @@ pub(super) fn write_knot_request(
 ) -> Result<KnotResult> {
     validate_target_graph(graph)?;
     let url = format!("{}/knot", endpoint.trim_end_matches('/'));
-    let auth = crate::quipu_auth::require(endpoint, None).map_err(Error::Promote)?;
+    // `None` only for a loopback lab target with no credential installed.
+    let auth = crate::quipu_auth::require_for_promote(endpoint).map_err(Error::Promote)?;
     // Provenance on every write (promotion tail item 4): quipu records actor +
     // source per transaction; an anonymous writer is unauditable, and yupana was
     // the only anonymous one left.
@@ -77,17 +78,29 @@ pub(super) fn write_knot_request(
     let mut last_err = String::new();
     for attempt in 1..=ATTEMPTS {
         let mut req = crate::quipu_label::json_post(&url, crate::quipu_label::PROMOTE);
-        req = req.set("Authorization", &format!("Bearer {auth}"));
+        if let Some(auth) = &auth {
+            req = req.set("Authorization", &format!("Bearer {auth}"));
+        }
         match req.send_string(&body) {
             Ok(r) => {
                 resp = Some(r);
                 break;
             }
+            Err(ureq::Error::Status(401, _)) if auth.is_none() => {
+                return Err(Error::Promote(format!(
+                    "loopback Quipu at {endpoint} requires a credential (HTTP 401) and none is \
+                     installed; install the issued token at ~/.config/quipu/token"
+                )));
+            }
             Err(ureq::Error::Status(401, _)) => {
                 return Err(Error::Promote(crate::quipu_auth::rejected(endpoint, None)));
             }
             Err(ureq::Error::Status(code, response)) if code < 500 => {
-                let detail = http_error::describe(code, response.into_reader(), &auth);
+                let detail = http_error::describe(
+                    code,
+                    response.into_reader(),
+                    auth.as_deref().unwrap_or_default(),
+                );
                 return Err(Error::Promote(format!("POST {url} failed: {detail}")));
             }
             Err(e) => {
@@ -215,3 +228,7 @@ mod receipt_tests {
         require_transaction_receipt(&no_op).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "promote_loopback_test.rs"]
+mod loopback_test;

@@ -207,6 +207,40 @@ fn require_with_diagnostics(
     }
 }
 
+/// Is `endpoint` an exact loopback lab target (`localhost`, `127.0.0.0/8`, `::1`)?
+///
+/// Parsed, never prefix-matched: `http://localhost.example.com` and
+/// `http://127.0.0.1@quipu.example` are not loopback.
+pub(crate) fn is_loopback(endpoint: &str) -> bool {
+    let Ok(url) = url::Url::parse(endpoint) else {
+        return false;
+    };
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// The promote write credential. Production targets require one exactly as
+/// [`require`] does; a loopback lab target with NO credential installed is
+/// written without an `Authorization` header (`Ok(None)`). A present but
+/// unreadable or invalid credential still refuses, and a session latch still
+/// holds, so only true absence is relaxed and only on loopback.
+pub(crate) fn require_for_promote(endpoint: &str) -> Result<Option<String>, String> {
+    if is_loopback(endpoint)
+        && matches!(token_result(), Ok(None))
+        && !disabled(endpoint, ambient_session().as_deref())
+    {
+        return Ok(None);
+    }
+    require(endpoint, None).map(Some)
+}
+
 /// Record a definite authentication refusal without echoing the response body.
 pub(crate) fn rejected(endpoint: &str, session: Option<&str>) -> String {
     let ambient = ambient_session();
@@ -248,6 +282,32 @@ pub(crate) fn status(endpoint: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_exact_loopback_targets_are_lab_targets() {
+        for lab in [
+            "http://localhost:8080",
+            "http://LOCALHOST:8080/",
+            "http://127.0.0.1:8080",
+            "http://127.9.9.9",
+            "https://[::1]:8443",
+        ] {
+            assert!(is_loopback(lab), "{lab} should be loopback");
+        }
+        for prod in [
+            "https://quipu.example.com",
+            "http://localhost.example.com:8080",
+            "http://127.0.0.1@quipu.example.com",
+            "http://user@localhost:8080",
+            "http://192.0.2.1:8080",
+            "http://0.0.0.0:8080",
+            "file:///tmp/quipu",
+            "localhost:8080",
+            "",
+        ] {
+            assert!(!is_loopback(prod), "{prod} must not be loopback");
+        }
+    }
+
     #[test]
     fn canonical_precedence_and_explicit_absence_never_use_legacy() {
         let home = tempfile::tempdir().unwrap();
