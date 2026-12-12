@@ -5,6 +5,14 @@ use std::io;
 
 use tracing_subscriber::EnvFilter;
 
+impl super::Cli {
+    /// Whether `--verbose` was passed, for the binary's tracing setup.
+    #[must_use]
+    pub fn verbose(&self) -> bool {
+        self.verbose
+    }
+}
+
 ///
 /// `RUST_LOG` wins when set — the conventional Rust escape hatch, and it can
 /// target specific modules, which a boolean flag cannot. Absent it, `--verbose`

@@ -16,6 +16,8 @@ pub(super) fn deliberate_use_name(cmd: &Commands) -> Option<&'static str> {
         | Commands::Completions { .. }
         | Commands::AuditRule => return None,
         Commands::MetricsCheck(_) => return None,
+        #[cfg(feature = "quipu")]
+        Commands::RecordAction(_) => return None,
         // A readiness checker runs it from cron; counting that as agent use
         // would inflate the leverage metric with a timer (aegis-l26g8x).
         #[cfg(feature = "quipu")]
@@ -144,6 +146,8 @@ pub(super) fn quipu_caller_kind(cmd: &Commands) -> Option<&'static str> {
         Commands::Verdicts { .. } => "yupana-cli:verdicts",
         #[cfg(feature = "quipu")]
         Commands::Certify(_) => "yupana-cli:certify",
+        #[cfg(feature = "quipu")]
+        Commands::RecordAction(_) => return None,
         #[cfg(feature = "quipu")]
         Commands::Share(_) => "yupana-cli:share",
     })

@@ -11,6 +11,13 @@ successful command or a newly created work item. Deep investigation without a
 matching command stays silent. Missing session identity cannot establish an
 ordering and stays silent as well.
 
+Git transport observations (`push`, `pull`, and `fetch`) resolve explicitly
+named remotes from the command's working directory, including literal `cd` and
+`git -C` paths. Repository targets use `owner/name` from the configured URL;
+push observations use the push URL. Unresolved remotes, ambiguous directories,
+and implicit remote selection abstain rather than reporting a remote name such
+as `origin` as a repository. This observation lookup does not change enforcement.
+
 ## Policy data
 
 This is a separate `trajectory_policies` channel in the existing projection,
