@@ -121,6 +121,16 @@ hook processes. Without a session ID, or when the marker cannot be persisted,
 the diagnostic or event states that suppression is process only. Repair the credential and
 start a new session before retrying. Public reads remain available.
 
+**Loopback lab targets.** `yupana promote --to` a loopback URL (`localhost`,
+`127.0.0.0/8` or `[::1]`) with no credential installed writes without an
+`Authorization` header, so an open-write lab server needs no placeholder token.
+This applies only when the credential is absent: an installed token is still
+sent, and an unreadable or invalid one still refuses. If the loopback server
+answers HTTP 401, the error names the missing credential. Every other target,
+including production Quipu, still requires a credential. The host is parsed
+exactly, so `localhost.example.com` or a URL with userinfo is not loopback.
+Share writes and disk hooks are unchanged.
+
 `yupana status` reports the credential state and suppression state without
 printing a token or making a write. `configured_acceptance_unproven` means a
 credential was found, not that the server accepted it; use `tambo doctor` for
