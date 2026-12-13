@@ -1,0 +1,7 @@
+{
+  "clock.timer": "[Timer]\nOnCalendar=hourly\n",
+  "clock.plist": "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>StartInterval</key><integer>60</integer></dict></plist>\n",
+  "etc/cron.d/job": "0 * * * * root run-job\n",
+  "install.sh": "#!/bin/sh\ncrontab jobs\n",
+  "tasks.yml": "- name: polling\n  ansible.builtin.cron:\n    name: polling\n    job: run-job\n"
+}
