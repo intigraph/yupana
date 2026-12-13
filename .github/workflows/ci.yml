@@ -126,6 +126,9 @@ jobs:
             flags: "--features mcp,langs-extra,quipu,golden-path"
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Only the advisory range check needs both event commits.
+          fetch-depth: ${{ matrix.name == 'quipu' && '0' || '1' }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v4
         with:
@@ -151,6 +154,22 @@ jobs:
       - run: cargo test ${{ matrix.flags }}
         env:
           YUPANA_REQUIRE_LSP_SERVERS: ${{ matrix.name == 'lsp' && '1' || '0' }}
+
+      - name: Test scheduler advice on disposable commits
+        if: matrix.name == 'quipu'
+        run: python3 scripts/ci/scheduler/test_advise.py
+        env:
+          YUPANA_TEST_BINARY: target/debug/yupana
+
+      - name: Advise on added external schedules
+        if: matrix.name == 'quipu' && github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          python3 scripts/ci/scheduler/advise.py --binary target/debug/yupana \
+            --base "$BASE" --to "$HEAD_SHA"
 
       - name: Report real language-server warm latency
         if: matrix.name == 'lsp'

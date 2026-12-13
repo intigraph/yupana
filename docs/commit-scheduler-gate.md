@@ -157,3 +157,49 @@ five isolated cases: matching repository/path permits; another repository,
 another path, no repository field, and a closed child each refuse. Its finite
 HTTP and Seeds fixtures carry no real credentials. Normal release and installed
 boundary controls remain necessary before promoting the governed tier.
+
+## CI advice and history replay
+
+The Quipu test job checks the event's exact base and head on pull requests,
+merge groups and pushes. It uses the built CLI against a loopback catalogue
+with a fixed warn rule. No credentials, host policy changes or exception
+approvals are needed. An exception requiring a real lookup stays unresolved.
+Advice lists the added paths and scheduler families without printing commands.
+The job reports incomplete evaluations separately and continues on error.
+Disposable controls test the checker itself and must pass.
+
+To reproduce a sample from the repository root, run these commands.
+
+```sh
+just build --features quipu
+python3 scripts/ci/scheduler/advise.py --binary target/debug/yupana \
+  --to 32c8bb39893f00c643eb8c4be37d9d941048e6ff --last 150
+```
+
+Use `--base <commit>` in place of `--last 150` for a single comparison.
+The report counts each outcome. Exit 2 marks incomplete coverage. Missing
+history is an error. The local metrics spool is discarded after each run.
+
+### Initial measurement
+
+The 150 first-parent comparisons ending at `32c8bb3` start after `d5814a3`.
+I screened added lines and changed paths for scheduler definitions and reviewed
+the matches. All 150 were negative for new operational schedules. The matches
+were parser code, documentation, test data or unrelated terms. These labels
+come from the author. No independent production sample was available.
+
+| Result | Count |
+| --- | ---: |
+| Allow | 145 |
+| Advise | 0 |
+| Unknown | 5 |
+| Unavailable | 0 |
+
+The false-positive rate among classified negatives was 0/145 (0%).
+Counting unresolved comparisons as review work gives 5/150 (3.33%).
+The five unknowns were `a578c72`, `899c00e`, `943f2a1`, `bc8707c` and
+`dbdf333`. These changes touched scheduler implementation or fixtures.
+Keep them out of the clean denominator. The sample cannot estimate recall.
+Separate disposable commits exercise systemd, launchd, cron files, shell
+installation and Ansible, followed by a removal. This evidence covers the
+commit checker only. Seed classification requires its own labelled cohort.
