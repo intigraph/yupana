@@ -47,6 +47,30 @@ Older releases may contain only the Linux archive. The standalone
 `scripts/install-release.sh` remains Linux-only; on macOS use the archive
 instructions in the README or a platform-aware package manager.
 
+## The signed apt repository
+
+After the release assets are published, the **Notify signed apt repository**
+job sends a `release-published` repository dispatch to `scbrown/apt`, whose
+publisher then repackages the release. The job needs the repository secret
+`APT_DISPATCH_TOKEN`: a fine-grained token restricted to `scbrown/apt` with
+Contents write access. A person must set it. The job fails when the secret is
+missing, when the request cannot be sent, or when GitHub answers anything other
+than 204. That failure is deliberate, because no scheduled run on the apt side
+would pick up a missed release. Unlike the Homebrew tap, apt has no hourly
+reconciliation.
+
+Correct the credential or network problem, then rerun that job alone. It
+rebuilds nothing:
+
+```sh
+gh run rerun <release-run-id> --job <notify-apt job id>
+```
+
+Confirm delivery in the [publisher
+runs](https://github.com/scbrown/apt/actions/workflows/publish.yml). A
+`repository_dispatch` run should appear shortly after the release. Run
+`python3 tests/apt_dispatch.py` to exercise the step offline.
+
 ## The crates.io lane
 
 The lane was introduced before the first registry publication under the current

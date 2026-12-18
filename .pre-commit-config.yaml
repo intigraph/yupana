@@ -137,6 +137,14 @@ repos:
         pass_filenames: false
         verbose: true
 
+      - id: apt-dispatch-test
+        name: apt release-published dispatch fails loudly
+        entry: python3 tests/apt_dispatch.py
+        language: system
+        files: ^(tests/apt_dispatch\.py|\.github/workflows/release\.yml)$
+        pass_filenames: false
+        verbose: true
+
       - id: session-reread-tests
         name: session reread discrimination (python)
         entry: python3 scripts/session-reread-guard.py --selftest
