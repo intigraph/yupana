@@ -54,6 +54,7 @@ outbound-tests:
 # Exercise draft/upload/publish ordering without contacting a public forge.
 release-tests:
     python3 tests/release_publication.py
+    python3 tests/apt_dispatch.py
 
 # Run the linter (matches CI: deny warnings, allow missing-docs)
 # --all-targets so TESTS are linted too. Without it the lint gate skipped every
