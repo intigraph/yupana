@@ -5,8 +5,11 @@ tuples, spool stamping) and the ladder's bottom rung are live: the pre-edit
 guard falls back from the declared scope table to an **observed** scope
 projected from the graph's commit-provenance chain (`src/hook/scope_arm.rs`,
 `src/project_scope.rs`), staged by `[yupana.policy] work_item_scope =
-off|advise|enforce` with the ambient mode as ceiling, and unknown scope
-advises once per session instead of allowing silently. The CONTEXT consumer
+off|advise|enforce` with the ambient mode as ceiling, and, once that rung is
+armed, an identified tenant with unknown scope gets an advisory instead of a
+silent allow. The advisory is produced on every edit, and the shared delivery
+boundary shows it once per session while its cause stays the same
+(`src/hook/scope_arm.rs::ladder_fallback`). The CONTEXT consumer
 is live too: `yupana hook session-start` (`src/brief.rs`) injects the item's
 ground, central entities (quipu pagerank), similar past items with outcomes,
 and the rules in force at assignment time.
@@ -40,6 +43,32 @@ parent.
 
 **Scope:** how yupana, Quipu and a work-item tracker combine to govern, trace, and
 contextualise what an autonomous agent does.
+
+## Verdicts by ground
+
+What the pre-edit guard returns for an edit, by which ground answers. Declared
+uses the ambient `[yupana.policy] mode`. Every other rung uses the lower of
+`work_item_scope` and `mode` (the "rung" column). The rows are checked in
+order, and the first one that applies decides the edit.
+
+| ground | when it answers | inside the ground | outside it, rung `advise` | outside it, rung `enforce` | source | fixtures |
+|---|---|---|---|---|---|---|
+| **declared** | the tenant has a `[yupana.policy.scopes.<tenant>]` table (operator TOML, not graph edges) | Allow, then the blast-radius ceilings apply | Notify: `advise, not blocking` | **Deny** on the path or on a blast-radius ceiling | `src/hook/pre_edit.rs` (`scope.check_path`, `check_blast`), `src/hook/pre_edit_util.rs::decide` | `pre_edit_test.rs::denies_an_out_of_scope_path`, `::advise_mode_never_denies`, `::allows_when_mode_is_off_despite_a_scope` |
+| **observed** | no declared table, and the tracked item has its own observed paths | Allow, silently | Notify, `scope provenance: OBSERVED` | **Deny**; recorded as `scope-observed:<rule>` = Unsatisfied | `src/hook/scope_arm.rs::ladder_fallback` | `scope_arm_test.rs::observed_scope_allows_a_touched_path_silently`, `::observed_scope_ADVISES_out_of_scope_at_the_advise_rung`, `::work_item_scope_enforce_DENIES_out_of_scope`, `::ambient_advise_stays_a_ceiling_over_enforce` |
+| **parent-only** (derived) | the item has no observed paths of its own, but its parent does and the parent map was projected | Allow, silently | Notify, `scope provenance: DERIVED` | **Notify, never Deny**; recorded as `scope-derived:<rule>` = Unsatisfied | `src/hook/scope_derived.rs::derived_rung` | `scope_arm_test.rs::an_item_with_no_ground_of_its_own_inherits_its_parents`, `::an_edit_inside_the_parents_ground_is_silent`, `::an_OBSERVED_ground_wins_over_the_derived_one`, `::the_derived_rung_ADVISES_even_under_enforce` |
+| **unknown** | none of the above, and the caller has a tenant id | n/a | Notify: `UNGUARDED by scope` | **Notify, never Deny**; recorded as `unknown-scope` = Unknown, which the spool skips | `src/hook/scope_arm.rs::ladder_fallback` | `scope_arm_test.rs::unknown_scope_PRODUCES_an_advisory_for_the_delivery_gate`, `::a_derivation_that_cannot_be_drawn_falls_through_to_UNKNOWN` |
+
+The boundary cases:
+
+- **Off.** When the rung is `off` (the default for `work_item_scope`, or any
+  ambient `mode = "off"`), every ground below declared returns a silent Allow.
+  That includes unknown. Fixtures: `scope_arm_test.rs::the_rung_is_OFF_by_default_preserving_the_pre_ladder_contract`
+  and `::mode_off_is_inert`.
+- **No tenant id.** A caller with no tenant id that has no item ground gets a
+  silent Allow, because that is the ordinary single-operator case. Fixture:
+  `scope_arm_test.rs::an_unidentified_caller_stays_silent`.
+- **Cached projection.** An observed or parent-only verdict served from a cached
+  projection is recorded `Stale`, and its message gives the cache age.
 
 ## The problem this solves
 
@@ -91,6 +120,12 @@ open items:
 | `declared` | explicit edges on the item | highest |
 | `derived` | labels, parent epic, named repos/hosts, yupana's structural graph | medium |
 | `observed` | what previous sessions on this item actually touched | grows with use |
+
+This table is the design. What ships today is narrower, and
+[Verdicts by ground](#verdicts-by-ground) lists it. `declared` is the
+operator's per-tenant TOML table, not edges on the item. `derived` comes only
+from the parent item's observed ground. Labels, named repos and hosts, and the
+structural graph do not produce a derived scope yet.
 
 **Unknown scope advises; it never blocks.** A guard that strands an operator with no way
 forward is a worse outage than the thing it prevents — we have one on record that refused
