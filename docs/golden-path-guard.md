@@ -112,10 +112,44 @@ for a blessed path with the caller's explicit `deny: true`.
 Before executing, an agent submits a *planned* step sequence and receives the
 whole plan's conformance report in one call: matched steps, deviations,
 dead-end hazards, and the first point at which the plan leaves the path.
-This generalizes `yupana_whatif` (FR-37) from one proposed order to an
+This generalizes `yupana_whatif` (FR-38) from one proposed order to an
 ordered sequence, evaluated against the projected path rather than the board
 rules. Same surface family: `yupana_path_check` over MCP, `POST /path/check`
 over HTTP.
+
+## Requirement status
+
+Audited against `main` at `fdfd6544bb631ca6233dd0ddda9d4a54457ed291`. The
+requirement text above is the design and is kept as written; this section
+says, clause by clause, what the code does today. "Built" cites source and
+tests; "proposed" means the clause has no implementation yet.
+
+### FR-40 status
+
+| Clause | Status | Evidence |
+|---|---|---|
+| Paths carry their level (L3 advisory / L4 blessed) | built | `PathLevel` in `src/goldenpath/grammar.rs`; `the_projected_path_serialization_round_trips` in `src/goldenpath/grammar_test.rs` |
+| L5 constraint-backing cannot be projected as enforcing | built | `constraint_backing_does_not_parse_as_a_level` in `src/goldenpath/grammar_test.rs` |
+| Paths carry their conformance grammar version, and the guard refuses a version it does not implement | built | `GRAMMAR_VERSION` in `src/goldenpath/grammar.rs`; the version check in `check()` in `src/goldenpath/check.rs`; `a_grammar_version_mismatch_is_unevaluated_not_approved` (`src/goldenpath/check_test.rs`); `a_grammar_this_build_does_not_implement_is_409` (`src/daemon/path_http_test.rs`) |
+| Paths carry exemplar citations, and verdicts cite them | built | `ProjectedPath.exemplars` and `PathCheckReport.exemplars` |
+| Projection freshness is served on every verdict | built, with a caveat: omitted rather than faked when the projection carries no `projected_at` | `a_conforming_plan_reports_no_effect_and_its_freshness` and `freshness_is_omitted_rather_than_faked` (`src/goldenpath/check_test.rs`); `a_conforming_plan_answers_200_with_the_verdict_and_its_freshness` (`src/daemon/path_http_test.rs`) |
+| Project L3+ paths **from quipu** over the existing policy-projection path (`src/hook/rule_planes.rs`) | proposed | No golden-path code reads from quipu or `rule_planes.rs`. The caller supplies `paths` on each request (`CheckBody` in `src/daemon/path_http.rs`; `PathCheckRequest` in `src/mcp/goldenpath_tools.rs`). Choosing which paths are L3 or higher is the caller's job. |
+| Paths form a resident rule plane keyed by the tenant's declared `followsPath` | proposed | There is no resident plane and no tenant binding. `follows_path` is a request field, and `check()` finds it in the supplied set. |
+
+### FR-41 status
+
+| Clause | Status | Evidence |
+|---|---|---|
+| Evaluate each proposed action against the path's step grammar | built as `mode: "progress"`, which takes the whole work-so-far sequence rather than one action | `CheckMode::Progress` in `src/goldenpath/check.rs`; `progress_mode_never_deviates_and_never_denies` (`src/goldenpath/check_test.rs`) |
+| Name the matched path step | partial: the verdict gives a count (`matched` of `pattern_len`), not the step that matched | `PathCheckReport` in `src/goldenpath/check.rs` |
+| Name the deviation (step expected, action proposed instead) | partial, and plan mode only: `first_deviation` gives `pattern_index` (the expected element) and `after_step` (the last step that matched). It does not name the proposed step that broke conformance. Progress mode never reports a deviation (see **As built**). | `Deviation` in `src/goldenpath/grammar.rs`; `a_deviating_plan_names_the_first_deviation_point` (`src/goldenpath/check_test.rs`); `order_is_not_negotiable_and_the_anchor_is_named` (`src/goldenpath/grammar_test.rs`) |
+| Serve `deadEnd` hazards as advisory context even when nothing blocks | built | `hazards()` in `src/goldenpath/grammar.rs`; `hazards_warn_even_in_progress_mode` (`src/goldenpath/check_test.rs`); `hazards_name_the_step_and_carry_the_note` (`src/goldenpath/grammar_test.rs`); `a_hazardous_deviating_plan_warns_and_names_both` (`src/daemon/path_http_test.rs`) |
+| Verdict carries the path's level and its effect | built | `PathCheckReport.level` and `.effect` |
+| L3 advisory: `warn` only | built | `advisory_paths_never_deny_even_when_asked` (`src/goldenpath/check_test.rs`) |
+| L4 blessed: `deny` is opt-in **per tenant** | built per **call**, not per tenant: `deny: true` on the request, and only in plan mode | `blessed_paths_deny_only_on_opt_in` (`src/goldenpath/check_test.rs`); the `deny` field in `src/daemon/path_http.rs` and `src/mcp/goldenpath_tools.rs` |
+| Runs inside FR-30's deadline + fail-open contract | proposed | The check is a synchronous pure function called from `POST /path/check` and `yupana_path_check`. It is not wired into `yupana hook` and has no deadline of its own. |
+| Deviation and conformance are recorded in quipu as promotion traffic | proposed | Nothing in Yupana writes verdicts to quipu. Recording them is left to the caller. |
+| Empty registry → refusal (409 / MCP error), never zero findings | built | `an_empty_path_registry_is_refused_not_reported_clean` and `an_undeclared_path_is_refused_naming_what_was_held` (`src/goldenpath/check_test.rs`); `checking_with_no_projected_paths_is_409_not_200` (`src/daemon/path_http_test.rs`); the MCP error arm in `src/mcp/goldenpath_handlers.rs` (no MCP-level test exercises it) |
 
 ## Honesty rules (carried over, not optional)
 
@@ -128,15 +162,22 @@ over HTTP.
   enforcing yesterday's blessing says so.
 - **Unevaluable is reported as itself.** A step the grammar version cannot
   evaluate appears in an `unevaluated` list, exactly as `selectorLang
-  "sparql"` refusals do today — never silently skipped.
+  "sparql"` refusals do today — never silently skipped. **As built:** a step
+  with no v1 signature (no `action_kind`) is listed by index in the
+  verdict's `unevaluated_steps` (`src/goldenpath/check.rs`); a whole path
+  under a grammar version this build does not implement is a refusal, not a
+  verdict with a list (`a_grammar_version_mismatch_is_unevaluated_not_approved`
+  in `src/goldenpath/check_test.rs`).
 - **No level inflation.** A verdict carries the path's level; an advisory
   path's verdict is never presented with blessed-path weight.
 
 ## Honesty / dependencies
 
-- Everything here is **net-new engineering** on existing seams, not existing
-  capability: the path rule plane, the step grammar, and the sequence
-  evaluator do not exist today.
+- This was written as **net-new engineering** on existing seams. The step
+  grammar (`src/goldenpath/grammar.rs`) and the sequence evaluator
+  (`src/goldenpath/check.rs`) now exist behind the `golden-path` feature. A
+  resident path rule plane does not: projected paths are supplied per call
+  (see FR-40 **As built** and the requirement status above).
 - FR-41 and FR-42 depend on FR-40; FR-40 depends on quipu's blessing pipeline
   producing projectable paths at all (quipu's
   `golden-paths-blessing.md`, itself design-only).
