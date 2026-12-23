@@ -59,15 +59,23 @@ fn exception_requires_exact_open_direct_child_and_unit() {
         &timer()
     )
     .is_ok());
+    use serde_json::json;
     for (field, value) in [
-        ("status", "closed"),
-        ("status", "in_progress"),
-        ("parent", "other"),
-        ("id", "other"),
-        ("description", "some-clock.timer.old"),
+        ("status", json!("closed")),
+        ("status", json!("in_progress")),
+        ("parent", json!("other")),
+        ("id", json!("other")),
+        ("description", json!("some-clock.timer.old")),
+        ("state", json!("PARTIAL")),
+        ("state", json!("UNKNOWN")),
+        ("error", json!("reader refused")),
+        ("gates", json!({"status": "unknown"})),
+        ("external_blockers", json!({"status": "unknown"})),
+        ("partial", json!(true)),
+        ("truncated", json!(true)),
     ] {
         let mut bad = good.clone();
-        bad[0][field] = value.into();
+        bad[0][field] = value;
         assert!(
             validate_exception(
                 &bad,

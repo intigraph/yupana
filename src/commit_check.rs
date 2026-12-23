@@ -399,6 +399,23 @@ pub fn validate_exception(
         "exception must resolve to exactly one item"
     );
     let item = &rows[0];
+    // Older readers omit completeness metadata. An explicit failure or an
+    // inexact observation must never authorize an otherwise matching child.
+    ensure!(
+        item["error"].is_null()
+            && item.get("state").is_none_or(|state| state == "COMPLETE")
+            && item.get("partial").is_none_or(|flag| flag == false)
+            && item.get("truncated").is_none_or(|flag| flag == false),
+        "exception reader returned incomplete data"
+    );
+    for field in ["gates", "external_blockers"] {
+        if let Some(observation) = item.get(field) {
+            ensure!(
+                observation["status"] == "exact",
+                "exception reader could not verify {field}"
+            );
+        }
+    }
     ensure!(
         item["id"].as_str() == Some(id),
         "exception reader returned a different item"

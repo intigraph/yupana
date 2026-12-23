@@ -110,6 +110,25 @@ A trailer is not an approval by itself. Keep the migration child open only for
 the intended scope, then close it to revoke the allowance. The command performs
 one bounded read; it neither creates an item nor retries it.
 
+### Checking a split board
+
+The default remains a single store. For a routed board, configure the project
+graph and named reader in the selected `sd` profile or set `SEEDS_GRAPH` and
+`SEEDS_QUIPU_READ_TOKEN_FILE` in the hook environment. Yupana passes the
+policy endpoint to `sd show`. Seeds selects the graph in SPARQL and reads
+current data. A refused reader, a partial reply or an inexact gate or external
+blocker observation returns `unknown` and exits nonzero.
+
+To exercise both configurations, put `sd`, `quipu` and `quipu-server` on
+`PATH` with both Quipu binaries in the same directory. Set `QUIPU_SOURCE` to
+a Quipu checkout containing the disposable Seeds routing lab. The test uses
+temporary stores, loopback servers and fixture credentials.
+
+```sh
+PYTHONPATH="$QUIPU_SOURCE/docs/probes/seeds-routed-lab" \
+  just test --features quipu --test commit_check_cli isolated_seeds_boards -- --ignored
+```
+
 ## Counting, adoption and rollback
 
 Each invocation emits a normal `commit-schedule` metric-spool event containing

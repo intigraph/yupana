@@ -518,3 +518,29 @@ fn unreachable_quipu_is_unavailable_and_counted_but_a_refusing_quipu_still_fails
         }
     }
 }
+
+#[test]
+#[ignore = "requires the Quipu Seeds routing lab, quipu, quipu-server and sd"]
+fn isolated_seeds_boards() {
+    let dir = fixture();
+    let repo = dir.path();
+    ok(
+        repo,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.org/team/one.git",
+        ],
+    );
+    std::fs::write(repo.join("clock.timer"), "[Timer]\nOnCalendar=hourly\n").unwrap();
+    ok(repo, &["add", "--", "clock.timer"]);
+    let status = Command::new("python3")
+        .arg("tests/commit_check_boards.py")
+        .arg(env!("CARGO_BIN_EXE_yupana"))
+        .arg(repo)
+        .arg(yupana::project_queries::ONTOLOGY_NAMESPACE)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
