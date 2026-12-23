@@ -44,6 +44,8 @@ mod disk_record;
 /// without the projection, so the pre-bash chain has one shape in every build.
 mod hold_guard;
 #[cfg(feature = "quipu")]
+mod hook_authoring;
+#[cfg(feature = "quipu")]
 mod landing_attribution;
 /// The governed landing policy's decision procedure — pure, every arm testable
 /// without a graph. Gated with the projection that resolves its authority.
