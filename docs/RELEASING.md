@@ -61,8 +61,10 @@ release still reaches the index, only later. GitHub can delay scheduled runs by
 hours; to publish sooner, start the publisher by hand from its Actions page.
 
 When the secret is set, the job fails if the request cannot be sent or if GitHub
-answers anything other than 204, so a broken credential stays visible. Correct the credential or network problem, then rerun that job alone. It
-rebuilds nothing:
+answers anything other than 204, so a broken credential stays visible.
+
+After setting the token or correcting the credential or network problem, rerun
+that job alone. It rebuilds nothing:
 
 ```sh
 gh run rerun <release-run-id> --job <notify-apt job id>
