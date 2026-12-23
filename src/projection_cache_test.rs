@@ -109,6 +109,7 @@ fn a_projection(endpoint: &str, written_at: u64) -> CachedProjection {
         memory_policies: Vec::new(),
         hold_policies: Vec::new(),
         poll_policies: Vec::new(),
+        private_policies: None,
         trajectory_policies: None,
         admission_policies: None,
         landing_policies: None,

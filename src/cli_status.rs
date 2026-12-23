@@ -229,6 +229,9 @@ fn print_policy_status(
         None => "none for this tenant".to_string(),
     };
     println!("  policy      : mode={}  scope={scope}", policy.mode);
+    if let Some(mode) = policy.private_graph_mode {
+        println!("  private graph mode: {mode}");
+    }
     if let Some(mode) = policy.poll_mode {
         println!(
             "  poll mode   : {mode} (explicit poll-family override; ambient={})",

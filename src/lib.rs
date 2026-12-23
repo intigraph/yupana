@@ -128,6 +128,8 @@ pub mod project_memory;
 /// Governed status-poll policies (aegis-0zz3), projected from Quipu.
 #[cfg(feature = "quipu")]
 pub mod project_poll;
+#[cfg(feature = "quipu")]
+pub mod project_private;
 pub mod project_queries;
 /// Observed work-item scope projection (work-scoped-governance ladder), split
 /// from `project` for size and gated with it.

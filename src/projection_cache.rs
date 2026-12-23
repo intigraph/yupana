@@ -95,6 +95,9 @@ pub struct CachedProjection {
     /// plane restores an empty set: it never held one.
     #[serde(default)]
     pub poll_policies: Vec<crate::project_poll::PollPolicy>,
+    /// Missing on projections predating the private graph guard.
+    #[serde(default)]
+    pub private_policies: Option<Vec<crate::project_private::PrivatePolicy>>,
     /// None distinguishes pre-channel caches from a queried empty catalogue.
     #[serde(default)]
     pub trajectory_policies: Option<Vec<crate::project_trajectory::TrajectoryPolicy>>,
