@@ -27,6 +27,7 @@ fn seed(path: &std::path::Path, endpoint: &str, written_at: u64) {
             hold_policies: Vec::new(),
             poll_policies: Vec::new(),
             private_policies: None,
+            hook_advice: Vec::new(),
             landing_policies: None,
             grounded_rules: Vec::new(),
             grounding: None,

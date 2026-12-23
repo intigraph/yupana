@@ -54,11 +54,6 @@ pub(super) fn guard_recorded(
         );
         super::apply_turn_grounding(&mut decision, reference, &state);
     }
-    let result = match &decision.outcome {
-        Outcome::Allow => "allow",
-        Outcome::Deny(_) => "deny",
-        Outcome::Notify(_) => "notify",
-    };
     let file_path = input.as_ref().and_then(|i| i.tool_input.file_path.clone());
     let ext = file_path
         .as_ref()
@@ -80,6 +75,18 @@ pub(super) fn guard_recorded(
         .as_ref()
         .map_or_else(|| default_root.to_path_buf(), |i| i.root(default_root));
     let config = YupanaConfig::resolve(config_override, &root).ok();
+    #[cfg(feature = "quipu")]
+    if let (Some(config), Some(input)) = (&config, &input) {
+        if !matches!(decision.outcome, Outcome::Deny(_)) {
+            let advice = crate::hook::hook_authoring::check(config, input, &root, None);
+            decision.outcome = crate::hook::pre_bash::combine_advisories(decision.outcome, advice);
+        }
+    }
+    let result = match &decision.outcome {
+        Outcome::Allow => "allow",
+        Outcome::Deny(_) => "deny",
+        Outcome::Notify(_) => "notify",
+    };
     // The MODE rides every guard line (soak hygiene): the enforce-flip gate is
     // "zero false positives measured over ambient ADVISE traffic", and the
     // first live window was unusable because operator test bursts under an

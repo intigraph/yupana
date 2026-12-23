@@ -62,7 +62,14 @@ pub fn run_pre_edit(tenant: Option<&str>, config_override: Option<&Path>) -> any
 
 /// Codex delivers `PreToolUse` context through the event-specific envelope.
 /// Its `systemMessage` field alone is not delivered to the model.
-fn advisory_envelope(input: &str, message: &str) -> String {
+pub(super) fn advisory_envelope(input: &str, message: &str) -> String {
+    #[cfg(feature = "quipu")]
+    if message.contains(super::hook_authoring::PREFIX) {
+        return serde_json::json!({"systemMessage":message,"hookSpecificOutput":{
+            "hookEventName":"PreToolUse","additionalContext":message
+        }})
+        .to_string();
+    }
     if HookInput::parse(input).is_some_and(|i| i.tool_name.as_deref() == Some("apply_patch")) {
         serde_json::json!({"hookSpecificOutput": {
             "hookEventName":"PreToolUse", "additionalContext":message

@@ -125,6 +125,7 @@ pub type CommandPolicies = (
     Vec<HoldPolicy>,
     Vec<crate::project_poll::PollPolicy>,
     Vec<crate::project_private::PrivatePolicy>,
+    Vec<crate::project_hook_authoring::HookAdvice>,
 );
 
 /// Every command-policy catalogue the pre-bash arms read, one sync for all.
@@ -134,6 +135,7 @@ pub fn fetch_command_policies(endpoint: &str) -> Result<CommandPolicies> {
         fetch_hold_policies(endpoint)?,
         crate::project_poll::fetch_poll_policies(endpoint)?,
         crate::project_private::fetch(endpoint)?,
+        crate::project_hook_authoring::fetch(endpoint)?,
     ))
 }
 

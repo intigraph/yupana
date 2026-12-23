@@ -110,6 +110,7 @@ fn a_projection(endpoint: &str, written_at: u64) -> CachedProjection {
         hold_policies: Vec::new(),
         poll_policies: Vec::new(),
         private_policies: None,
+        hook_advice: Vec::new(),
         trajectory_policies: None,
         admission_policies: None,
         landing_policies: None,

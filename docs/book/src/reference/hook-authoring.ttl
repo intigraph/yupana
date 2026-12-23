@@ -1,0 +1,27 @@
+# Parse with the Yupana ontology namespace as the document base IRI.
+@prefix a: <> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+a:policy_hook-authoring a a:Policy ;
+    rdfs:label "Consider a governed policy when writing a harness hook" ;
+    a:targets "harness-hook" ;
+    a:claim "Offer a shared policy when a harness hook is added or changed." ;
+    a:boundary "action" ;
+    a:effect "warn" ;
+    a:enforcementTier "warn" ;
+    a:constraintClass "soft" ;
+    a:verificationPoint "PAA" ;
+    a:selector a:selector_hook-write ;
+    a:predicate a:predicate_hook-change ;
+    a:retryAdvice "Consider a governed Yupana policy. It is data in the graph, reaches every role and host, and text rules can be tested with yupana rule-test. Start with a selector, predicate and effect in docs/book/src/reference/hook-authoring.md. You can proceed." .
+
+a:selector_hook-write a a:Selector ;
+    a:name "Proposed harness file write" ;
+    a:evidenceSource "proposed-file-write" ;
+    a:tier "live" .
+
+a:predicate_hook-change a a:Predicate ;
+    a:name "New or modified harness hook" ;
+    a:evidenceSource "harness-hook-added-or-changed" ;
+    a:matchType "must-exist" ;
+    a:tier "live" .

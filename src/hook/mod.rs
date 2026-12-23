@@ -24,12 +24,8 @@ mod codex_patch;
 #[cfg(feature = "quipu")]
 mod config_drift;
 mod credential_output;
-/// Asking the resident daemon for the projected policy before going live
-/// (aegis-x894x2). Gated with the projection it serves.
+/// Resident projection lookup before live queries.
 #[cfg(feature = "quipu")]
-// Crate-visible, not private: `brief_sources` reaches it from the
-// `hook session-start` path, and the whole point of aegis-kjz0hg is that this
-// decision has ONE home rather than a copy per call site.
 pub(crate) mod daemon_projection;
 mod delegate_line;
 #[cfg(feature = "quipu")]
@@ -40,6 +36,8 @@ mod disk_record;
 /// outcome. UNGATED like `memory_guard`: it carries its own no-op for a build
 /// without the projection, so the pre-bash chain has one shape in every build.
 mod hold_guard;
+#[cfg(feature = "quipu")]
+mod hook_authoring;
 #[cfg(feature = "quipu")]
 mod landing_attribution;
 /// The governed landing policy's decision procedure — pure, every arm testable
