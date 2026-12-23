@@ -102,6 +102,8 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
             let outcome = [hold, memory, landing, poll, ci, disk]
                 .into_iter()
                 .fold(super::pre_edit::Outcome::Allow, combine_advisories);
+            #[cfg(feature = "quipu")]
+            let outcome = super::hook_authoring::bash_advice(outcome, input.as_ref(), &root, &cmd);
             match outcome {
                 super::pre_edit::Outcome::Allow => {}
                 super::pre_edit::Outcome::Deny(reason) => {
@@ -109,7 +111,7 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
                 }
                 super::pre_edit::Outcome::Notify(message) => {
                     if let Some(message) = super::advisory_for_session(&buf, message) {
-                        println!("{}", super::system_message(&message));
+                        println!("{}", super::pre_edit::advisory_envelope(&buf, &message));
                     }
                 }
             }
