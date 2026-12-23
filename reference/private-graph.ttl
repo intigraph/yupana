@@ -1,0 +1,12 @@
+@prefix aegis: <http://aegis.gastown.local/ontology/> .
+
+<urn:example:private-write-policy> a aegis:Policy ;
+    aegis:targets "aegis:PrivateGraphWrite" ;
+    aegis:boundary "action" ;
+    aegis:constraintClass "hard" ;
+    aegis:verificationPoint "PAG" ;
+    aegis:effect "deny" ;
+    aegis:enforcementTier "warn" ;
+    aegis:privateNamePattern "urn:example:private:" ;
+    aegis:protectedDestination "http://quipu.example" ;
+    aegis:retryAdvice "Write this graph to your local store." .

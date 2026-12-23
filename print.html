@@ -3049,6 +3049,66 @@ isolation, bounded child execution and fresh result receipts need a separate
 reviewed adapter before any command can run. No map is enrolled by this source
 change, and no enforcement mode changes. Local advice supplements complete
 hosted CI and independent review; it does not establish reduced CI failures.</p>
+<h2 id="private-graph-writes"><a class="header" href="#private-graph-writes">Private graph writes</a></h2>
+<p>With the <code>quipu</code> feature and a configured projection, set
+<code>[yupana.policy] private_graph_mode = "advise"</code> to stage this family.
+It inherits <code>mode</code> when unset. A successful empty catalogue stays silent.
+The example declaration below
+uses placeholder data. Repeat <code>privateNamePattern</code> for alternative Rust regexes
+and <code>protectedDestination</code> for HTTP(S) origins. Omit <code>enforcementTier</code> to follow
+the mode. As with status polling, <code>warn</code> caps enforcement at advice and <code>block</code>
+can enforce under advice. Off always wins. Only a blocking constraint with
+effect <code>deny</code> can refuse a call.</p>
+<p>The bundle registers <code>pre-mcp</code> on Claude Code and Codex for Quipu and
+knowledge tools across server aliases. OpenCode needs a separate adapter.
+The generic <code>quipu_tool</code> gateway uses the endpoint path and nested <code>input</code>.
+A missing or invalid endpoint reports <strong>NOT EVALUATED</strong>. The guard assumes
+matching write tools and ingest scripts use a protected service when no
+explicit server is visible. Read and retract tools pass.</p>
+<p>Bash coverage comes from the deployment's existing <code>yupana hook pre-bash</code>
+call. Keep that call and its environment, including any host-granted
+<code>YUPANA_LANDING_OVERRIDE</code>. If there is no Bash guard, register one
+<code>PreToolUse</code> command matching <code>Bash</code> that runs <code>yupana hook pre-bash</code>,
+passes the event JSON on stdin and forwards stdout to the harness.
+The bundle leaves this registration to the host to avoid double evaluation.</p>
+<p>Bash evaluation pairs each curl or wget destination with its own data,
+including clustered curl options, forms, heredocs and posted files.
+It checks <code>ingest-episode.py</code>, <code>graph-extract</code> and remote <code>quipu</code> or <code>qp</code>
+writes with <code>--server</code>. Local <code>--db</code> commands pass. For Python heredocs,
+<code>python3 -c</code> and <code>node -e</code>, the guard uses a text test for a protected
+origin, write path and private name in the same program. It can associate
+unrelated literals or miss computed values. Removal-only update text passes.</p>
+<p>Unresolved destinations and curl configuration files report <strong>NOT EVALUATED</strong>.
+A variable in a header or payload for a known unrelated host stays quiet.
+A variable payload or missing body on an explicit posting method at a
+protected write path counts as unreadable.
+The guard reads up to eight regular files per invocation, each
+up to 1 MiB plus one overflow byte, relative to the hook working directory.
+A protected write with unreadable data reports <strong>NOT EVALUATED</strong> and follows
+the policy's response. This prevents a missing or oversized file from silently
+bypassing enforcement. Unreadable hook input and unavailable projections report
+<strong>NOT EVALUATED</strong> and fail open. An older cache without this family also warns.</p>
+<p>SPARQL Update parsing exempts pure removals. Mixed updates check insert templates
+and destinations. Invalid updates are scanned as ordinary writes. Passing this
+guard grants no deletion rights. Dynamic shell expansion, directory changes,
+encoded or piped data, file replacement after inspection, unlisted clients,
+server aliases outside the configured origins and runtime variable bindings
+can escape inspection. Use server authorization for a security boundary.</p>
+<p>Run <code>just private-graph-cases</code> for offline acceptance checks against isolated
+hook processes. Each expected denial also runs with the policy removed.</p>
+<pre><code class="language-turtle">@prefix aegis: &lt;http://aegis.gastown.local/ontology/&gt; .
+
+&lt;urn:example:private-write-policy&gt; a aegis:Policy ;
+    aegis:targets "aegis:PrivateGraphWrite" ;
+    aegis:boundary "action" ;
+    aegis:constraintClass "hard" ;
+    aegis:verificationPoint "PAG" ;
+    aegis:effect "deny" ;
+    aegis:enforcementTier "warn" ;
+    aegis:privateNamePattern "urn:example:private:" ;
+    aegis:protectedDestination "http://quipu.example" ;
+    aegis:retryAdvice "Write this graph to your local store." .
+</code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="advice-for-harness-hook-authors"><a class="header" href="#advice-for-harness-hook-authors">Advice for harness hook authors</a></h1>
 <p>A governed Yupana policy is data in the graph. One published policy reaches
 every role and host using that projection. Start by choosing an existing
