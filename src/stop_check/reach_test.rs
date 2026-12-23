@@ -182,8 +182,8 @@ fn written_files_count_where_they_are_and_not_where_the_command_runs() {
             0,
         ),
         (
-            "tee @/other/one @/home/two",
-            &["base (read)", "home/two", "other/one"],
+            "tee @/other/one '@/a b/two'",
+            &["a b/two", "base (read)", "other/one"],
             0,
         ),
         ("echo x > @/missing/new", &["base (read)"], 0),
