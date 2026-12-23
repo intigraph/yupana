@@ -66,6 +66,8 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                     command.scope.extend([usize::MAX - 1, out.commands.len()]);
                     command.source_span = None;
                     out.commands.push(Command {
+                        #[cfg(feature = "quipu")]
+                        heredoc: None,
                         text: command.text.clone(),
                         words: vec!["cd".into(), directory],
                         dynamic_words: command.dynamic_words.clone(),
@@ -102,6 +104,8 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                         command.scope.extend([usize::MAX - 1, out.commands.len()]);
                         command.source_span = None;
                         out.commands.push(Command {
+                            #[cfg(feature = "quipu")]
+                            heredoc: None,
                             text: command.text.clone(),
                             words: vec!["cd".into(), directory.clone()],
                             dynamic_words: command.dynamic_words.clone(),

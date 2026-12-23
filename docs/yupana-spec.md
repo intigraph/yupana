@@ -1496,7 +1496,7 @@ exempt from the check (`*_test.rs`, `*tests.rs`, `tests/`).
 **CLI commands:** `analyze`, `refs` (`--at FILE:LINE`), `callers`, `impact`
 (`--cochange`), `communities`, `census`, `changed`, `dataflow`, `export`,
 `verify`, `exemplar`, `status`, `watch`, `completions`, `hook <post-edit |
-pre-edit | pre-bash | session-start>`, `serve` (`mcp` feature), `daemon`
+pre-edit | pre-bash | pre-mcp | session-start>`, `serve` (`mcp` feature), `daemon`
 (`mcp` feature), `promote` / `verifier` / `verdicts` / `certify` (`quipu` feature).
 
 **MCP tools (15, `mcp` feature):** `yupana_status`, `yupana_symbols`,

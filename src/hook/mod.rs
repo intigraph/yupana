@@ -10,9 +10,6 @@
 //!   tenant's capability scope and optionally **deny** it (§5.8/FR-25).
 //!   Opt-in; off by default.
 //!
-//! Both are thin, harness-specific translation layers; the engine and its facts
-//! stay harness-agnostic.
-//!
 //! ## The one rule
 //!
 //! **A hook must never fail the harness.** The full contract lives in
@@ -61,6 +58,8 @@ mod post_read;
 mod pre_bash;
 mod pre_bash_grounding;
 mod pre_edit;
+#[cfg(feature = "quipu")]
+pub(crate) mod private_graph;
 #[cfg(feature = "quipu")]
 mod read_pipeline;
 mod reread;

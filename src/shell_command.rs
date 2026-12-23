@@ -10,6 +10,8 @@ use tree_sitter::{Node, Parser};
 pub(crate) struct Command {
     pub text: String,
     pub words: Vec<String>,
+    #[cfg(feature = "quipu")]
+    pub heredoc: Option<String>,
     pub dynamic_words: Vec<String>,
     /// Nested execution environments; directory changes do not escape them.
     pub scope: Vec<usize>,
@@ -91,7 +93,23 @@ fn visit(node: Node<'_>, bytes: &[u8], scope: &[usize], deferred: bool, result: 
                 }
             })
             .collect();
+        #[cfg(feature = "quipu")]
+        let heredoc = node
+            .parent()
+            .filter(|p| p.kind() == "redirected_statement")
+            .and_then(|parent| {
+                let mut cursor = parent.walk();
+                let redirect = parent
+                    .named_children(&mut cursor)
+                    .find(|n| n.kind() == "heredoc_redirect")?;
+                let body = redirect
+                    .named_children(&mut cursor)
+                    .find(|n| n.kind() == "heredoc_body")?;
+                body.utf8_text(bytes).ok().map(str::to_owned)
+            });
         let command = Command {
+            #[cfg(feature = "quipu")]
+            heredoc,
             text: node.utf8_text(bytes).unwrap_or_default().to_string(),
             words,
             dynamic_words,

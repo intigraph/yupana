@@ -769,3 +769,45 @@ isolation, bounded child execution and fresh result receipts need a separate
 reviewed adapter before any command can run. No map is enrolled by this source
 change, and no enforcement mode changes. Local advice supplements complete
 hosted CI and independent review; it does not establish reduced CI failures.
+
+## Private graph writes
+
+With the `quipu` feature and a configured projection, set
+`[yupana.policy] private_graph_mode = "advise"` to stage this family.
+It inherits `mode` when unset. A successful empty catalogue stays silent.
+The example declaration below
+uses placeholder data. Repeat `privateNamePattern` for alternative Rust regexes
+and `protectedDestination` for HTTP(S) origins. Omit `enforcementTier` to follow
+the mode. As with status polling, `warn` caps enforcement at advice and `block`
+can enforce under advice. Off always wins. Only a blocking constraint with
+effect `deny` can refuse a call.
+
+The bundle registers `pre-bash` and `pre-mcp` on Claude Code and Codex
+`PreToolUse`. Avoid duplicate manual Bash registrations. OpenCode needs a
+separate plugin adapter and has no coverage from these registrations.
+The MCP matcher covers Quipu and knowledge tools across server aliases.
+The guard assumes matching write tools and ingest scripts use a protected
+service when no explicit server is visible. Read and retract tools pass.
+
+Bash evaluation pairs literal curl destinations with their own data arguments,
+including heredocs and posted files, and checks inputs to `ingest-episode.py`
+and `graph-extract`. It reads up to eight regular files per invocation, each
+up to 1 MiB plus one overflow byte, relative to the hook working directory.
+A protected write with unreadable data reports **NOT EVALUATED** and follows
+the policy's response. This prevents a missing or oversized file from silently
+bypassing enforcement. Unreadable hook input and unavailable projections report
+**NOT EVALUATED** and fail open. An older cache without this family also warns.
+
+SPARQL Update parsing exempts pure removals. Mixed updates check insert templates
+and destinations. Invalid updates are scanned as ordinary writes. Passing this
+guard grants no deletion rights. Dynamic shell expansion, directory changes,
+encoded or piped data, file replacement after inspection, unlisted clients,
+server aliases outside the configured origins and runtime variable bindings
+can escape inspection. Use server authorization for a security boundary.
+
+Run `just private-graph-cases` for offline acceptance checks against isolated
+hook processes. Each expected denial also runs with the policy removed.
+
+```turtle
+{{#include private-graph.ttl}}
+```

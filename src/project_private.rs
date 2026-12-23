@@ -10,16 +10,25 @@ use std::collections::BTreeSet;
 /// Each pattern applies to every protected HTTP origin on this policy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrivatePolicy {
+    /// Policy IRI.
     pub id: String,
+    /// Alternative regular expressions over names in a write.
     pub patterns: BTreeSet<String>,
+    /// Normalized HTTP origins protected by this rule.
     pub origins: BTreeSet<String>,
+    /// Operator guidance shown instead of the matching payload.
     pub advice: String,
+    /// Optional override for an armed family.
     pub tier: Option<TextTier>,
+    /// Only blocking constraint classes can deny writes.
     pub class: ConstraintClass,
+    /// Governed response, either deny or warn.
     pub effect: String,
 }
 
 impl PrivatePolicy {
+    /// Whether this rule can deny a selected write in the given mode.
+    #[must_use]
     pub fn blocks(&self, mode: Mode) -> bool {
         let effective = match (mode, self.tier) {
             (Mode::Off, _) => Mode::Off,
@@ -103,6 +112,9 @@ pub fn decode(body: &str) -> Result<Vec<PrivatePolicy>> {
         entry.patterns.insert(pattern);
         entry.origins.insert(url.origin().ascii_serialization());
     }
+    for policy in rules.values() {
+        regex::RegexSet::new(&policy.patterns).map_err(|_| bad())?;
+    }
     Ok(rules.into_values().collect())
 }
 
@@ -113,7 +125,7 @@ fn private_graph_projection() {
     let parse = |other| decode(&json!({"results":{"bindings":[row,other]}}).to_string());
     let mut other = row.clone();
     other["origin"]["value"] = json!("https://quipu.example");
-    let rules = parse(other.clone()).unwrap();
+    let rules = parse(other).unwrap();
     assert_eq!(rules[0].origins.len(), 2);
     assert!(!rules[0].blocks(Mode::Advise));
     assert!(rules[0].blocks(Mode::Enforce));

@@ -34,16 +34,23 @@ use std::io::Read;
 /// Handle a Claude Code `PreToolUse` payload for the Bash tool.
 ///
 /// Reads the payload on stdin, resolves the command to (verb, target,
-/// `target_class`), and records it. Errors are swallowed: an unparseable or
-/// unexpected payload records nothing and still succeeds.
+/// `target_class`), and records it. Unreadable input is reported
+/// by projection-enabled builds and leaves the call unblocked.
 pub fn run_pre_bash() -> anyhow::Result<()> {
     let mut buf = String::new();
-    // A read failure is not an error worth surfacing: the command the operator
-    // asked for must run either way.
-    std::io::stdin().lock().read_to_string(&mut buf).ok();
+    if std::io::stdin().lock().read_to_string(&mut buf).is_err() {
+        buf.clear();
+    }
     let cmd = command_of(&buf);
     record_invocation(&buf, cmd.is_some());
 
+    #[cfg(feature = "quipu")]
+    if cmd.is_none() {
+        println!(
+            "{}",
+            super::system_message("yupana: private graph write NOT EVALUATED (unreadable input)")
+        );
+    }
     if let Some(cmd) = cmd {
         let input = crate::hook::HookInput::parse(&buf);
         // Observe a governed artifact-producing command attempt. PreToolUse
@@ -92,6 +99,10 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
         let landing = super::landing_guard::check(&buf, &cmd);
         // Waiting on GitHub PR/CI status (aegis-0zz3): advise, then enforce.
         let poll = super::poll_guard::check(&buf, &cmd);
+        #[cfg(feature = "quipu")]
+        let private = super::private_graph::check_bash(&buf, &cmd);
+        #[cfg(not(feature = "quipu"))]
+        let private = super::pre_edit::Outcome::Allow;
         // The scope check rides AFTER the record, deliberately: the trace is
         // the product and must not depend on a policy decision succeeding.
         if let Some(text) = scope_refusal(&buf, &resolved) {
@@ -99,7 +110,7 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
         } else {
             // Folded rather than nested: a plane is added by extending this
             // list, not by wrapping the expression one layer deeper.
-            let outcome = [hold, memory, landing, poll, ci, disk]
+            let outcome = [hold, memory, landing, poll, ci, disk, private]
                 .into_iter()
                 .fold(super::pre_edit::Outcome::Allow, combine_advisories);
             match outcome {
