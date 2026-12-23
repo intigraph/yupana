@@ -45,7 +45,7 @@ fn parse(args: &[String], wget: bool) -> Request<'_> {
             "d" | "--data" | "--data-binary" | "--data-ascii" | "--data-raw"
             | "--data-urlencode" | "--json" | "T" | "--upload-file" | "F" | "--form"
             | "--form-string" | "--post-data" | "--post-file" | "--body-data" | "--body-file" => {
-                req.data.push((flag, value()))
+                req.data.push((flag, value()));
             }
             "--url-query" => req.query.push(value()),
             "--url" => req.urls.push(value()),
@@ -204,20 +204,20 @@ fn request(
         let unresolved = dynamic(cmd, raw);
         let Ok(url) = url else {
             if unresolved {
-                result = combine(result, unknown("unresolved destination"))
+                result = combine(result, unknown("unresolved destination"));
             }
             continue;
         };
         let origin = url.origin().ascii_serialization();
         if !rules.iter().any(|r| r.origins.contains(&origin)) {
             if unresolved && origin.contains(['$', '\x60']) {
-                result = combine(result, unknown("unresolved destination"))
+                result = combine(result, unknown("unresolved destination"));
             }
             continue;
         }
         let Some(op) = route(url.path()) else {
             if unresolved && url.path().contains(['$', '\x60']) {
-                result = combine(result, unknown("unresolved destination"))
+                result = combine(result, unknown("unresolved destination"));
             }
             continue;
         };

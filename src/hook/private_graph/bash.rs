@@ -159,7 +159,7 @@ fn client(
             }
             origin = Some(target);
         } else {
-            operands.push(word.as_str())
+            operands.push(word.as_str());
         }
     }
     let mut args = operands.as_slice();
@@ -181,7 +181,7 @@ fn client(
                 .first()
                 .is_some_and(|a| basename(a) == "ingest-episode.py")
         {
-            args = &args[1..]
+            args = &args[1..];
         }
         "ingest"
     };

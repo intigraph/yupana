@@ -137,7 +137,7 @@ fn every_budgeted_entry_keeps_its_ladder_per_call_below_total_below_parent() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 2, "brief and pre-edit both carry a ladder");
+    assert_eq!(checked, 3, "brief, pre-edit and pre-mcp carry a ladder");
 }
 
 #[test]

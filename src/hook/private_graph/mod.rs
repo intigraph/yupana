@@ -116,6 +116,7 @@ fn check_mcp(payload: &str) -> Outcome {
 }
 
 pub(crate) fn run() {
+    crate::metrics::emit("pre_mcp_invoked", &[]);
     let payload = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
     match check_mcp(&payload) {
         Outcome::Allow => {}

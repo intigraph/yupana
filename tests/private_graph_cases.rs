@@ -424,3 +424,31 @@ fn form_updates() {
     }
     check(format!("curl --data-urlencode 'update={insert}' -d 'using-graph-uri=urn:example:private:x' quipu.example/update"), true);
 }
+
+#[test]
+fn mcp_evidence_reads_its_own_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle: Value = serde_json::from_str(include_str!("../hooks/yupana.bundle.json")).unwrap();
+    let entry = bundle["hooks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["command"].as_str().unwrap().contains("pre-mcp"))
+        .unwrap();
+    let probe = || {
+        Command::new("sh")
+            .arg("-c")
+            .arg(entry["evidence"]["command"].as_str().unwrap())
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap()
+    };
+    assert!(!probe().status.success());
+    case(dir.path(), "mcp__quipu__quipu_query", &json!({}), false);
+    let result = probe();
+    assert!(result.status.success());
+    let timestamp = String::from_utf8(result.stdout).unwrap();
+    assert!(timestamp.trim().parse::<u64>().unwrap() > 0);
+}
