@@ -441,6 +441,19 @@ edited file that holds <code>.git</code>. <code>exclude</code> wins over <code>i
 (<code>history</code>, <code>current</code>, or the failure word), <code>score</code> and <code>ms</code>. The record
 includes <code>path</code> only when <code>[yupana.metrics] record_paths</code> allows it.</li>
 </ul>
+<h2 id="stop-check-yupanastop_check"><a class="header" href="#stop-check-yupanastop_check">Stop check (<code>[yupana.stop_check]</code>)</a></h2>
+<p>Reports the repositories a session touched that still hold uncommitted or
+unpushed work when it stops. Off by default. See
+<a href="stop-check.html">Stop Check</a> for the verdicts and the results.</p>
+<pre><code class="language-toml">[yupana.stop_check]
+mode = "off"               # off | report; any other value acts as report
+repo_timeout_ms = 2000     # all git reads of one repository
+total_timeout_ms = 5000    # the whole check; at most 8000
+
+[[yupana.stop_check.exempt]]
+glob = "notes/**"          # repo-relative
+reason = "local notes, never committed"
+</code></pre>
 
                     </main>
 

@@ -231,6 +231,7 @@ GitHub.</p>
 <a href="reference/cli.html">CLI</a>, <a href="reference/config.html">configuration</a>,
 <a href="reference/mcp-tools.html">MCP tools</a>, the <a href="reference/daemon.html">resident daemon</a>,
 the <a href="reference/policy-guard.html">pre-edit policy guard</a>,
+the <a href="reference/stop-check.html">stop check</a>,
 <a href="reference/golden-path.html">golden-path conformance</a>,
 the <a href="reference/enforcement-trace.html">enforcement trace</a>, and
 <a href="reference/share-bundles.html">share bundles</a>.</p>
@@ -586,6 +587,10 @@ never violations. See
   }
 }
 </code></pre>
+<h2 id="uncommitted-work-at-a-stop-stop"><a class="header" href="#uncommitted-work-at-a-stop-stop">Uncommitted work at a stop (<code>stop</code>)</a></h2>
+<p><code>yupana hook stop</code> (<code>Stop</code>) records which repositories the session touched
+still hold uncommitted or unpushed work. It is off by default and never holds a
+stop. See <a href="getting-started/../reference/stop-check.html">Stop Check</a>.</p>
 <h2 id="performance-note"><a class="header" href="#performance-note">Performance note</a></h2>
 <p>By default the hooks build the call graph transiently on each invocation. With
 a running <a href="getting-started/../reference/daemon.html">resident daemon</a> and <code>[yupana.serve] use_daemon = true</code>, both hooks become thin clients of the resident graph — no
@@ -1300,7 +1305,7 @@ COMMANDS:
     impact      Blast radius; --cochange reconciles against history (FR-11)
     dataflow    Local data dependence, or opt-in Rust CPG flow across calls
     export      Emit the referential structure as Turtle (bobbin: ontology)
-    hook        Harness hook adapter (post-edit / pre-edit / post-read)
+    hook        Harness hook adapter (post-edit / pre-edit / post-read / stop)
     verify      Verdict on a proposed edit buffer (FR-23/FR-24)
     audit-rule  Replay an explicit structural rule on supplied source, offline
     rule-test   Run governed text rules on sample cases, no side effects [quipu feature]
@@ -2100,6 +2105,19 @@ edited file that holds <code>.git</code>. <code>exclude</code> wins over <code>i
 (<code>history</code>, <code>current</code>, or the failure word), <code>score</code> and <code>ms</code>. The record
 includes <code>path</code> only when <code>[yupana.metrics] record_paths</code> allows it.</li>
 </ul>
+<h2 id="stop-check-yupanastop_check"><a class="header" href="#stop-check-yupanastop_check">Stop check (<code>[yupana.stop_check]</code>)</a></h2>
+<p>Reports the repositories a session touched that still hold uncommitted or
+unpushed work when it stops. Off by default. See
+<a href="reference/stop-check.html">Stop Check</a> for the verdicts and the results.</p>
+<pre><code class="language-toml">[yupana.stop_check]
+mode = "off"               # off | report; any other value acts as report
+repo_timeout_ms = 2000     # all git reads of one repository
+total_timeout_ms = 5000    # the whole check; at most 8000
+
+[[yupana.stop_check.exempt]]
+glob = "notes/**"          # repo-relative
+reason = "local notes, never committed"
+</code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="mcp-tools-1"><a class="header" href="#mcp-tools-1">MCP Tools</a></h1>
 <p>Yupana exposes its capabilities as MCP tools, over stdio and streamable-HTTP.
 Tools use the <code>yupana_*</code> naming convention, alongside Bobbin's <code>bobbin_*</code> and
@@ -3109,6 +3127,137 @@ hook processes. Each expected denial also runs with the policy removed.</p>
     aegis:protectedDestination "http://quipu.example" ;
     aegis:retryAdvice "Write this graph to your local store." .
 </code></pre>
+<div style="break-before: page; page-break-before: always;"></div><h1 id="stop-check-uncommitted-and-unpushed-work"><a class="header" href="#stop-check-uncommitted-and-unpushed-work">Stop Check: Uncommitted and Unpushed Work</a></h1>
+<p><code>yupana hook stop</code> runs on the harness's <strong><code>Stop</code></strong> event. It looks at every
+git repository the session touched and records which of them still hold
+uncommitted or unpushed work.</p>
+<p>It is <strong>report-only</strong> and <strong>off by default</strong>. It prints nothing on stdout and
+exits <code>0</code>, so it cannot hold a stop. It runs read-only git commands. It never
+commits, pushes, stashes, resets, cleans or deletes anything in a repository.</p>
+<h2 id="what-is-checked"><a class="header" href="#what-is-checked">What is checked</a></h2>
+<p><strong>Which repositories.</strong> While the check is on, the tool hooks remember the git
+top level of:</p>
+<ul>
+<li>the directory of each shell call: the call's own <code>cwd</code> or <code>workdir</code> when the
+harness gives one, otherwise the session's <code>cwd</code></li>
+<li>each path named by <code>Edit</code>, <code>Write</code>, <code>MultiEdit</code>, <code>NotebookEdit</code> and
+<code>apply_patch</code></li>
+</ul>
+<p>A linked worktree is its own repository. Paths outside any repository are
+skipped.</p>
+<p><strong>What git says about each one.</strong> What changed a file does not matter, so a
+file written by a heredoc or a generator counts like any other:</p>
+<ul>
+<li>modified, staged and untracked files; files ignored by git never count</li>
+<li>commits on <code>HEAD</code> that no remote-tracking ref holds, under any branch name</li>
+</ul>
+<div class="table-wrapper"><table><thead><tr><th><code>upstream</code></th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>tracked</code></td><td>the branch has an upstream</td></tr>
+<tr><td><code>no_upstream</code></td><td>the branch has none; its commits count until some remote ref holds them</td></tr>
+<tr><td><code>upstream_gone</code></td><td>an upstream is configured but its ref does not exist here</td></tr>
+<tr><td><code>detached</code></td><td><code>HEAD</code> is on no branch; its commits count the same way</td></tr>
+<tr><td><code>unborn</code></td><td>there is no commit yet</td></tr>
+<tr><td><code>no_remote</code></td><td>the repository has no remote, so commits are not counted</td></tr>
+</tbody></table>
+</div>
+<p><strong>When each file changed.</strong> A file is <code>session</code> if it changed after this
+session first touched the repository, otherwise <code>older</code>. The later of its
+content and inode change times decides. <code>age_seconds</code> is the age of its
+content. A deleted file has no time and is <code>unknown</code>.</p>
+<p>Git does not say who changed a file. <code>other_sessions</code> counts the other sessions
+that touched the same checkout in the last day; when it is not zero, some of
+the files can be theirs.</p>
+<h2 id="verdicts"><a class="header" href="#verdicts">Verdicts</a></h2>
+<div class="table-wrapper"><table><thead><tr><th>Verdict</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>clean</code></td><td>git answered, and nothing outstanding remains after exemptions</td></tr>
+<tr><td><code>would_refuse</code></td><td>at least one file, of any age, or one unpushed commit</td></tr>
+<tr><td><code>unknown</code></td><td>the question was not answered</td></tr>
+</tbody></table>
+</div>
+<p>An unanswered question is never counted as clean. The reasons are:</p>
+<div class="table-wrapper"><table><thead><tr><th><code>reason</code></th><th>Cause</th></tr></thead><tbody>
+<tr><td><code>timeout</code></td><td>git passed <code>repo_timeout_ms</code></td></tr>
+<tr><td><code>total_limit</code></td><td>the check passed <code>total_timeout_ms</code> before finishing this repository</td></tr>
+<tr><td><code>git_failed</code>, <code>git_not_run</code>, <code>git_unparseable</code>, <code>output_limit</code></td><td>git refused, is absent, gave an unknown answer, or printed over 8 MiB</td></tr>
+<tr><td><code>repository_missing</code></td><td>the repository is no longer there</td></tr>
+<tr><td><code>no_touch_record</code></td><td>no tool call of this session was recorded</td></tr>
+<tr><td><code>touch_record_unreadable</code>, <code>touch_record_truncated</code></td><td>the session file is damaged, or the session touched over 64 repositories</td></tr>
+<tr><td><code>no_session</code>, <code>config_unreadable</code></td><td>the payload has no session id, or the configuration does not parse</td></tr>
+</tbody></table>
+</div>
+<p>The stop's verdict is the strongest of its repositories: <code>would_refuse</code>, then
+<code>unknown</code>, then <code>clean</code>.</p>
+<h2 id="configuration-1"><a class="header" href="#configuration-1">Configuration</a></h2>
+<pre><code class="language-toml">[yupana.stop_check]
+mode = "off"               # off | report
+repo_timeout_ms = 2000     # all git reads of one repository
+total_timeout_ms = 5000    # the whole check; at most 8000
+
+[[yupana.stop_check.exempt]]
+glob = "notes/**"          # repo-relative
+reason = "local notes, never committed"
+</code></pre>
+<ul>
+<li><strong><code>off</code></strong> records no repositories and runs no git command. Each stop still
+writes one <code>stop_invoked</code> record, so a hook that is switched off can be told
+from one that is not wired.</li>
+<li><strong><code>report</code></strong> records and reports.</li>
+<li><strong>Any other value</strong> acts as <code>report</code> and is reported on stderr and in the
+record's <code>notes</code>. No value makes this version hold a stop.</li>
+</ul>
+<p>The exemption list is empty by default. In a glob, <code>*</code> does not cross <code>/</code> and
+<code>**</code> does. An entry with no reason, or with a glob that does not parse, exempts
+nothing and is reported. Exempted files are counted with their entry's reason.</p>
+<p>Set the table in the user configuration to cover every repository. A
+repository's <code>.bobbin/config.toml</code> can override it for calls made there.</p>
+<h2 id="where-the-results-are"><a class="header" href="#where-the-results-are">Where the results are</a></h2>
+<p><strong>Metrics.</strong> Each checked stop appends one <code>stop_check</code> record to the
+<a href="reference/enforcement-trace.html">enforcement trace</a>: <code>verdict</code>, <code>mode</code>, <code>duration_ms</code>,
+the file and commit counts, the number of repositories per verdict, and <code>repos</code>
+with one entry per repository. It carries repository names but no paths and no
+file names. To count what a refusing mode would have refused:</p>
+<pre><code class="language-sh">jq -r 'select(.kind == "stop_check") | .verdict' \
+  ~/.local/state/yupana/metrics.jsonl | sort | uniq -c
+</code></pre>
+<p><code>session_files</code>, <code>older_files</code> and <code>unpushed</code> are separate, so the same records
+also show how many stops hold only older files.</p>
+<p><strong>The private report.</strong> File names are only in
+<code>stop-check/&lt;session&gt;.report.json</code>, beside the metrics spool. It lists up to
+200 files per repository, this session's first, and is replaced at each stop.
+<code>stop-check/&lt;session&gt;.json</code> holds the touched repositories. Both are readable
+by their owner only, and are removed after 14 days without a stop.</p>
+<p>A failure to record a touch never affects the tool call. It appends a
+<code>stop_touch_failed</code> record, and the next call in that repository tries again.
+If none succeeds, the repository is missing from the report, so read
+<code>stop_touch_failed</code> beside <code>stop_check</code> when counting.</p>
+<h2 id="coverage"><a class="header" href="#coverage">Coverage</a></h2>
+<p>The hook bundle wires <code>Stop</code> for Claude Code, Codex, OpenCode and Agy. What is
+remembered depends on which tool hooks a harness runs:</p>
+<div class="table-wrapper"><table><thead><tr><th>Harness</th><th>Shell calls</th><th>Edits</th></tr></thead><tbody>
+<tr><td>Claude Code</td><td><code>post-bash</code> in the bundle</td><td><code>pre-edit</code> and <code>post-edit</code> in the bundle</td></tr>
+<tr><td>Codex</td><td>only where the host wires <code>pre-bash</code></td><td><code>apply_patch</code> through <code>pre-edit</code> in the bundle</td></tr>
+<tr><td>OpenCode</td><td>only where the host wires <code>pre-bash</code></td><td><code>pre-edit</code> in the bundle</td></tr>
+<tr><td>Agy</td><td>only where the host wires <code>pre-bash</code></td><td>only where the host wires <code>pre-edit</code></td></tr>
+</tbody></table>
+</div>
+<p>A session with no recorded call is <code>unknown</code> with <code>no_touch_record</code>.</p>
+<p>The check does not see:</p>
+<ul>
+<li>a repository reached only inside a command, such as <code>cd ../other &amp;&amp; …</code> or
+<code>git -C ../other …</code></li>
+<li>writes made by MCP tools</li>
+<li>commits on branches other than the checked-out one, and stashes</li>
+<li>a push made after the last fetch by another clone; the check contacts no
+remote and reads the remote-tracking refs as they are</li>
+</ul>
+<p>When the check is switched on during a session, the first touch is the first
+call after that, so files changed earlier in the session are <code>older</code>. The same
+happens to the first call's own files when only <code>post-bash</code> is wired and the
+harness gives no <code>duration_ms</code>.</p>
+<h2 id="rollback"><a class="header" href="#rollback">Rollback</a></h2>
+<p>Set <code>mode = "off"</code> or remove the table. The next tool call and the next stop
+use the new value. No repository state needs to be undone. The <code>stop-check</code>
+directory can be deleted.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="advice-for-harness-hook-authors"><a class="header" href="#advice-for-harness-hook-authors">Advice for harness hook authors</a></h1>
 <p>A governed Yupana policy is data in the graph. One published policy reaches
 every role and host using that projection. Start by choosing an existing
@@ -3129,7 +3278,7 @@ it for the built-in wording. The <code>warn</code> effect advises in both <code>
 <code>enforce</code> modes. The agent can proceed. Other policies retain their own
 decisions. Mode <code>off</code> disables this advice. Session markers suppress repeats
 per file when a session ID and writable marker directory are available.</p>
-<h2 id="coverage"><a class="header" href="#coverage">Coverage</a></h2>
+<h2 id="coverage-1"><a class="header" href="#coverage-1">Coverage</a></h2>
 <p>Edit, MultiEdit, Write and reconstructed Codex patches compare the proposed
 file with the current file. The guard compares parsed <code>hooks</code> entries in
 Claude settings (including local settings), Codex <code>hooks.json</code> and
@@ -3604,6 +3753,9 @@ negative value.</p>
 <tr><td><code>audit</code></td><td><code>yupana hook post-edit</code></td><td>a Post-Action Auditor crossing, with <code>point: "PAA"</code></td></tr>
 <tr><td><code>governed</code></td><td>the pre-edit guard</td><td>which governed rules spoke, by name</td></tr>
 <tr><td><code>fail_open</code></td><td>anywhere on the guard path</td><td>the guard degraded, and why-kind</td></tr>
+<tr><td><code>stop_invoked</code></td><td><code>yupana hook stop</code></td><td>the stop hook ran, with its <code>mode</code></td></tr>
+<tr><td><code>stop_check</code></td><td><code>yupana hook stop</code></td><td>outstanding work in the touched repositories; see <a href="reference/stop-check.html">Stop Check</a></td></tr>
+<tr><td><code>stop_touch_failed</code></td><td>the tool hooks</td><td>a touched repository could not be recorded</td></tr>
 <tr><td><code>hosting_overclaim</code></td><td>the projection refresh</td><td>policies claiming a stronger layer than the one evaluating them</td></tr>
 <tr><td><code>command</code></td><td>the CLI</td><td>deliberate tool use — the leverage signal</td></tr>
 </tbody></table>

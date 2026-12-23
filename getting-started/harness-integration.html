@@ -315,6 +315,10 @@ never violations. See
   }
 }
 </code></pre>
+<h2 id="uncommitted-work-at-a-stop-stop"><a class="header" href="#uncommitted-work-at-a-stop-stop">Uncommitted work at a stop (<code>stop</code>)</a></h2>
+<p><code>yupana hook stop</code> (<code>Stop</code>) records which repositories the session touched
+still hold uncommitted or unpushed work. It is off by default and never holds a
+stop. See <a href="../reference/stop-check.html">Stop Check</a>.</p>
 <h2 id="performance-note"><a class="header" href="#performance-note">Performance note</a></h2>
 <p>By default the hooks build the call graph transiently on each invocation. With
 a running <a href="../reference/daemon.html">resident daemon</a> and <code>[yupana.serve] use_daemon = true</code>, both hooks become thin clients of the resident graph — no
