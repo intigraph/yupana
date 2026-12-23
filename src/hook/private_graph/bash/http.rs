@@ -77,7 +77,7 @@ fn dynamic(cmd: &Command, value: &str) -> bool {
     value.contains(['$', '\x60']) && cmd.dynamic_words.iter().any(|word| word.ends_with(value))
 }
 
-fn posted(req: &Request<'_>, cmd: &Command, files: &mut Files<'_>) -> Payload {
+fn posted(req: &Request<'_>, cmd: &Command, files: &mut Files<'_>, update: bool) -> Payload {
     if req.config {
         return Err("unreadable client config");
     }
@@ -85,7 +85,10 @@ fn posted(req: &Request<'_>, cmd: &Command, files: &mut Files<'_>) -> Payload {
         return Err("missing posted body");
     }
     let mut body = String::new();
-    for &(flag, value) in &req.data {
+    for (index, &(flag, value)) in req.data.iter().enumerate() {
+        if update && index > 0 {
+            body.push('&');
+        }
         if dynamic(cmd, value) {
             return Err("unresolved payload");
         }
@@ -102,11 +105,29 @@ fn posted(req: &Request<'_>, cmd: &Command, files: &mut Files<'_>) -> Payload {
                 .map(|(_, v)| v),
             _ => value.strip_prefix('@'),
         };
-        match file {
-            Some("-") => body.push_str(cmd.heredoc.as_deref().ok_or("unreadable stdin")?),
-            Some(path) => body.push_str(&files.read(path)?),
-            None => body.push_str(value),
+        let contents;
+        let part = match file {
+            Some("-") => cmd.heredoc.as_deref().ok_or("unreadable stdin")?,
+            Some(path) => {
+                contents = files.read(path)?;
+                &contents
+            }
+            None => value,
+        };
+        // curl encodes the value, including literal '+', '%' and '&' in SPARQL.
+        if update && flag == "--data-urlencode" {
+            let separator = if file.is_some() { '@' } else { '=' };
+            if let Some((name, inline)) = value.split_once(separator) {
+                if !name.is_empty() {
+                    body.push_str(name);
+                    body.push('=');
+                    let data = if file.is_some() { part } else { inline };
+                    body.extend(url::form_urlencoded::byte_serialize(data.as_bytes()));
+                    continue;
+                }
+            }
         }
+        body.push_str(part);
     }
     Ok(body)
 }
@@ -131,6 +152,36 @@ fn destination(req: &Request<'_>, url: &Url, cmd: &Command, files: &mut Files<'_
         .join(" "))
 }
 
+fn update_body(text: &str, mut destination: String) -> Payload {
+    // A raw SPARQL literal or comment can itself contain "&update=".
+    let mut source = None;
+    if text.split_once('=').is_some_and(|(key, _)| {
+        key.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._%+".contains(&b))
+    }) {
+        let fields = url::form_urlencoded::parse(text.as_bytes());
+        if fields.clone().any(|(key, _)| key == "update") {
+            for (key, value) in fields {
+                if key == "update" {
+                    if source.replace(value).is_some() {
+                        return Err("ambiguous update fields");
+                    }
+                } else {
+                    destination.push(' ');
+                    destination.push_str(&key);
+                    destination.push('=');
+                    destination.push_str(&value);
+                }
+            }
+        }
+    }
+    if source.is_none() && destination.is_empty() {
+        return Ok(text.to_owned());
+    }
+    let update = source.as_deref().unwrap_or(text);
+    Ok(serde_json::json!({"update":update,"destination":destination}).to_string())
+}
+
 fn request(
     req: &Request<'_>,
     cmd: &Command,
@@ -143,7 +194,7 @@ fn request(
     } else {
         Outcome::Allow
     };
-    let mut body = None;
+    let mut bodies = [None, None];
     for raw in &req.urls {
         let url = if raw.contains("://") {
             Url::parse(raw)
@@ -170,8 +221,9 @@ fn request(
             }
             continue;
         };
-        let text = body.get_or_insert_with(|| posted(req, cmd, files));
-        let decorated;
+        let update = op == "update";
+        let text =
+            bodies[usize::from(update)].get_or_insert_with(|| posted(req, cmd, files, update));
         let dest = if unresolved && url.query().is_some_and(|q| q.contains(['$', '\x60'])) {
             Err("unresolved URL query")
         } else {
@@ -180,15 +232,13 @@ fn request(
         let payload = match (text.as_deref(), dest) {
             (Err(reason), _) => Err(*reason),
             (_, Err(reason)) => Err(reason),
-            (Ok(text), Ok(dest)) if dest.is_empty() => Ok(text),
-            (Ok(text), Ok(dest)) => {
-                decorated = if op == "update" {
-                    serde_json::json!({"update":text,"destination":dest}).to_string()
-                } else {
-                    format!("{dest} {text}")
-                };
-                Ok(decorated.as_str())
-            }
+            (Ok(text), Ok(dest)) if update => update_body(text, dest),
+            (Ok(text), Ok(dest)) if dest.is_empty() => Ok(text.to_owned()),
+            (Ok(text), Ok(dest)) => Ok(format!("{dest} {text}")),
+        };
+        let payload = match &payload {
+            Ok(body) => Ok(body.as_str()),
+            Err(reason) => Err(*reason),
         };
         result = combine(result, evaluate(rules, mode, Some(&origin), &op, payload));
     }

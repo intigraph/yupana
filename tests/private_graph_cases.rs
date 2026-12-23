@@ -384,3 +384,43 @@ fn wget_cases() {
         ],
     );
 }
+
+#[test]
+fn form_updates() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let check = |command: String, deny| {
+        case(root, "Bash", &json!({"command":command}), deny);
+    };
+    for (update, deny) in [
+        ("DROP GRAPH <urn:example:private:x>", false),
+        (
+            "INSERT DATA { GRAPH <urn:example:private:x> { <urn:s> <urn:p> 42 } }",
+            true,
+        ),
+    ] {
+        std::fs::write(root.join("operation"), update).unwrap();
+        check(
+            "curl --data-urlencode update@operation quipu.example/update".into(),
+            deny,
+        );
+        check(
+            format!("curl --data-urlencode 'update={update}' quipu.example/update"),
+            deny,
+        );
+        let encoded = url::form_urlencoded::byte_serialize(update.as_bytes()).collect::<String>();
+        for body in [update.to_owned(), encoded.replace('+', "%20"), encoded] {
+            for client in ["curl -d", "wget --post-data"] {
+                check(
+                    format!("{client} 'update={body}' http://quipu.example/update"),
+                    deny,
+                );
+            }
+        }
+    }
+    let insert = "INSERT DATA { <urn:s> <urn:p> 42 }";
+    for client in ["curl -d", "wget --post-data"] {
+        check(format!("{client} 'using-graph-uri=urn%3Aexample%3Aprivate%3Ax&update={insert}' http://quipu.example/update"), true);
+    }
+    check(format!("curl --data-urlencode 'update={insert}' -d 'using-graph-uri=urn:example:private:x' quipu.example/update"), true);
+}
