@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import time
 
+from release_forge import releases
 from repository_identity import repository_identity
 
 spec = importlib.util.spec_from_file_location("publisher", Path(__file__).with_name("publish_repository_share.py"))
@@ -79,6 +80,7 @@ def wait(tag, revision, attempts=80, pause=time.sleep, run=subprocess.run, *, ad
             "release_tag": tag,
             "source_revision": revision,
         }
+    forge = releases(repository_identity())
     stem = "yupana-" + tag + "-repository.pendant.tar.gz"
     last_read = "not attempted"
     for number in range(attempts):
@@ -86,22 +88,7 @@ def wait(tag, revision, attempts=80, pause=time.sleep, run=subprocess.run, *, ad
             folder = Path(temp)
             try:
                 result = run(
-                    [
-                        "gh",
-                        "release",
-                        "download",
-                        tag,
-                        "--repo",
-                        repository_identity(),
-                        "--dir",
-                        temp,
-                        "--pattern",
-                        stem,
-                        "--pattern",
-                        stem + ".sha256",
-                        "--pattern",
-                        stem + ".provenance.json",
-                    ],
+                    forge.download(tag, temp, [stem, stem + ".sha256", stem + ".provenance.json"]),
                     capture_output=True,
                     text=True,
                     timeout=45,

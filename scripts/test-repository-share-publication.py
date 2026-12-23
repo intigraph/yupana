@@ -29,6 +29,7 @@ builder = load("builder_test", ROOT / "build-repository-share.py")
 
 publisher = load("publisher_test", ROOT / "publish_repository_share.py")
 verifier = load("verifier_test", ROOT / "verify-repository-share.py")
+release_forge = sys.modules["release_forge"]
 
 
 class Publication(unittest.TestCase):
@@ -160,9 +161,33 @@ class Publication(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "bounded"):
             verifier.wait("v1.2.3", self.revision, attempts=2, pause=pauses.append, run=run, admitted=True)
-        self.assertEqual(calls[0][calls[0].index("--repo") + 1], "example-owner/yupana")
+        folder = calls[0][calls[0].index("--dir") + 1]
+        self.assertEqual(calls[0], [
+            "gh", "release", "download", "v1.2.3", "--repo", "example-owner/yupana", "--dir", folder,
+            "--pattern", self.archive.name, "--pattern", self.archive.name + ".sha256",
+            "--pattern", self.archive.name + ".provenance.json"])
         self.assertEqual(len(calls), 2)
         self.assertEqual(pauses, [30])
+
+    def test_supported_forge_builds_release_commands(self):
+        forge = release_forge.releases("example-owner/yupana")
+        base = ["--repo", "example-owner/yupana"]
+        self.assertEqual(forge.view_assets("v1.2.3"), ["gh", "release", "view", "v1.2.3", *base, "--json", "assets"])
+        self.assertEqual(forge.asset_names('{"assets": [{"name": "a"}, {"name": "b"}]}'), {"a", "b"})
+        self.assertEqual(forge.upload("v1.2.3", ["x", "y"]), ["gh", "release", "upload", "v1.2.3", *base, "x", "y"])
+
+    def test_unsupported_forges_refuse_before_any_command(self):
+        def forbidden(*args, **kwargs):
+            self.fail("a refused forge ran a command")
+
+        for name in ("forgejo", "gitlab", "", "GitHub"):
+            with self.subTest(forge=name), patch.object(release_forge, "FORGE", name), \
+                    patch.object(publisher, "command", forbidden), \
+                    patch.dict(os.environ, {"QUIPU_SHARE_HOLD_FILE": str(self.root / "no-hold")}):
+                with self.assertRaisesRegex(ValueError, "no release provider.*supported: github"):
+                    publisher.publish("v1.2.3", self.revision, self.root / "output")
+                with self.assertRaisesRegex(ValueError, "no release provider.*supported: github"):
+                    verifier.wait("v1.2.3", self.revision, attempts=1, run=forbidden, admitted=True)
 
     def test_unadmitted_release_makes_no_read_or_wait(self):
         def forbidden(*args, **kwargs):
