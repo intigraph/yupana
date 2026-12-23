@@ -1,8 +1,11 @@
 //! Bind each payload to its own command. No shell evaluation or network I/O.
 use super::{Mode, Outcome, Path, PrivatePolicy};
+use crate::hook::pre_bash::combine_advisories as combine;
 use crate::shell_command::Command;
 use std::io::Read;
 use url::Url;
+
+mod http;
 
 const FILE_LIMIT: usize = 8;
 const BYTE_LIMIT: u64 = 1_048_576;
@@ -39,9 +42,6 @@ impl Files<'_> {
 fn basename(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or_default()
 }
-
-use crate::hook::pre_bash::combine_advisories as combine;
-mod http;
 
 pub(super) fn evaluate(command: &str, root: &Path, rules: &[PrivatePolicy], mode: Mode) -> Outcome {
     if mode == Mode::Off || rules.is_empty() {
@@ -91,24 +91,25 @@ fn inline(text: &str, rules: &[PrivatePolicy], mode: Mode) -> Outcome {
         LazyLock::new(|| Regex::new(r"(?i)\b(clear|drop|delete)\b").unwrap());
     static WRITE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b(insert|load|add|copy|move)\b").unwrap());
+    let removal = REMOVE.is_match(text) && !WRITE.is_match(text);
+    if !PATH
+        .find_iter(text)
+        .filter_map(|p| super::route(p.as_str()))
+        .any(|op| op != "update" || !removal)
+    {
+        return Outcome::Allow;
+    }
+    let origins = URL
+        .find_iter(text)
+        .filter_map(|m| Url::parse(m.as_str()).ok())
+        .map(|url| url.origin().ascii_serialization())
+        .collect::<std::collections::BTreeSet<_>>();
     let mut result = Outcome::Allow;
-    for m in URL.find_iter(text) {
-        let Ok(url) = Url::parse(m.as_str()) else {
-            continue;
-        };
-        let origin = url.origin().ascii_serialization();
-        if !rules.iter().any(|r| r.origins.contains(&origin)) {
-            continue;
-        }
-        let mut routes = PATH
-            .find_iter(text)
-            .filter_map(|p| super::route(p.as_str()));
-        if routes.any(|op| op != "update" || !REMOVE.is_match(text) || WRITE.is_match(text)) {
-            result = combine(
-                result,
-                super::evaluate(rules, mode, Some(&origin), "inline", Ok(text)),
-            );
-        }
+    for origin in origins {
+        result = combine(
+            result,
+            super::evaluate(rules, mode, Some(&origin), "inline", Ok(text)),
+        );
     }
     result
 }
@@ -186,7 +187,7 @@ fn client(
     };
     let body = if args
         .iter()
-        .any(|arg| cmd.dynamic_words.iter().any(|word| word == arg))
+        .any(|arg| cmd.dynamic_words.iter().any(|word| word.as_str() == *arg))
     {
         Err("unresolved payload")
     } else {
@@ -220,8 +221,10 @@ fn ingest(args: &[&str], cmd: &Command, files: &mut Files<'_>, cli: bool, op: &s
         };
         parts.push(value);
     }
-    if parts.is_empty() {
-        return Ok(cmd.heredoc.clone().unwrap_or_default());
+    if let Some(body) = &cmd.heredoc {
+        if !parts.contains(body) {
+            parts.push(body.clone());
+        }
     }
     Ok(parts.join("\n"))
 }

@@ -275,6 +275,9 @@ fn curl_forms() {
     shell_pairs(
         &[
             "curl -sd @body quipu.example/set",
+            "curl -sXPOST -sd@body quipu.example/set",
+            "curl -F entry=@body quipu.example/episode",
+            "curl --url-query=graph=urn:example:private:x -d public quipu.example/set",
             "curl -sSd 'urn:example:private:x' quipu.example/set",
             "curl -fsSd@body quipu.example/set",
             "curl -sT body quipu.example/import",
@@ -286,6 +289,8 @@ fn curl_forms() {
         ],
         &[
             "curl -soout -sd public quipu.example/set",
+            "curl -sK config localhost/set",
+            "curl -sd@body localhost/set --next -d public quipu.example/set",
             "curl -sH'd: urn:example:private:x' -d public quipu.example/set",
             "curl -sd@body quipu.example/query",
             "curl --form-string file=@body quipu.example/set",
@@ -354,6 +359,7 @@ fn inline_cases() {
 fn remote_cli() {
     shell_pairs(&[
         "qp --server http://quipu.example knot body",
+        "ingest-episode.py --graph urn:public <<'DATA'\nurn:example:private:x\nDATA",
         "quipu episode --server=http://quipu.example --graph urn:example:private:x",
         "qp --server http://quipu.example update 'LOAD <urn:s> INTO GRAPH <urn:example:private:x>'",
     ],&[

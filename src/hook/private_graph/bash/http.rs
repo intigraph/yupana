@@ -22,7 +22,7 @@ fn short(arg: &str) -> (&str, Option<&str>) {
     ("", None)
 }
 
-fn parse<'a>(args: &'a [String], wget: bool) -> Request<'a> {
+fn parse(args: &[String], wget: bool) -> Request<'_> {
     let mut req = Request::default();
     let mut words = args.iter().map(String::as_str);
     while let Some(arg) = words.next() {
@@ -74,14 +74,14 @@ fn parse<'a>(args: &'a [String], wget: bool) -> Request<'a> {
 }
 
 fn dynamic(cmd: &Command, value: &str) -> bool {
-    !value.is_empty() && cmd.dynamic_words.iter().any(|word| word.ends_with(value))
+    value.contains(['$', '\x60']) && cmd.dynamic_words.iter().any(|word| word.ends_with(value))
 }
 
 fn posted(req: &Request<'_>, cmd: &Command, files: &mut Files<'_>) -> Payload {
     if req.config {
         return Err("unreadable client config");
     }
-    if req.data.is_empty() && req.posting {
+    if req.posting && req.data.iter().all(|(_, value)| value.is_empty()) {
         return Err("missing posted body");
     }
     let mut body = String::new();
@@ -138,7 +138,7 @@ fn request(
     mode: Mode,
     files: &mut Files<'_>,
 ) -> Outcome {
-    let mut result = if req.config {
+    let mut result = if req.config && req.urls.is_empty() {
         unknown("unreadable client config")
     } else {
         Outcome::Allow
@@ -172,7 +172,12 @@ fn request(
         };
         let text = body.get_or_insert_with(|| posted(req, cmd, files));
         let decorated;
-        let payload = match (text.as_deref(), destination(req, &url, cmd, files)) {
+        let dest = if unresolved && url.query().is_some_and(|q| q.contains(['$', '\x60'])) {
+            Err("unresolved URL query")
+        } else {
+            destination(req, &url, cmd, files)
+        };
+        let payload = match (text.as_deref(), dest) {
             (Err(reason), _) => Err(*reason),
             (_, Err(reason)) => Err(reason),
             (Ok(text), Ok(dest)) if dest.is_empty() => Ok(text),
