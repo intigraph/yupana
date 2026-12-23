@@ -3,7 +3,7 @@
 //! Called from the tool hooks, so every failure here is swallowed after one
 //! metrics row: bookkeeping must never change or delay a tool call.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{millis, now_ms, Mode};
+use super::{millis, now_ms, reach, Mode};
 use crate::hook::HookInput;
 
 /// Repositories remembered per session. Past it the file is marked truncated,
@@ -25,6 +25,9 @@ const MAX_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 const SHARED_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 /// Directory entries examined when looking at other sessions' files.
 const MAX_SCAN: usize = 1024;
+/// Calls remembered as counted, so that the hooks before and after one call do
+/// not count its unresolved paths twice.
+const MAX_COUNTED: usize = 64;
 
 /// One touched repository.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +36,21 @@ pub(super) struct Touched {
     pub root: PathBuf,
     /// When this session first touched it.
     pub first_ms: u64,
+    /// Every command that reached it clearly only read there.
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+/// What one tool call reached.
+#[derive(Debug, Default)]
+struct Call {
+    /// Git top levels, true when the call clearly only read there.
+    roots: BTreeMap<PathBuf, bool>,
+    first_ms: u64,
+    /// Paths in a shell command whose value its text does not say.
+    unresolved: u64,
+    /// The harness's id of the call, when it gives one.
+    id: Option<String>,
 }
 
 /// The session file.
@@ -42,6 +60,55 @@ pub(super) struct Session {
     pub repositories: Vec<Touched>,
     /// The bound was reached, so the list is known to be incomplete.
     pub truncated: bool,
+    /// Paths in shell commands that were not guessed.
+    pub unresolved_paths: u64,
+    /// The latest calls counted in `unresolved_paths`.
+    counted: Vec<String>,
+}
+
+impl Session {
+    /// Whether recording `call` would change nothing.
+    fn covers(&self, call: &Call) -> bool {
+        let known = |(root, read_only): (&PathBuf, &bool)| {
+            let mut all = self.repositories.iter();
+            all.find(|t| &t.root == root)
+                .map_or(self.truncated, |t| *read_only || !t.read_only)
+        };
+        self.counts(call) == 0 && call.roots.iter().all(known)
+    }
+
+    /// The unresolved paths `call` adds.
+    fn counts(&self, call: &Call) -> u64 {
+        let before = call.id.as_ref().is_some_and(|id| self.counted.contains(id));
+        if before {
+            0
+        } else {
+            call.unresolved
+        }
+    }
+
+    fn record(&mut self, call: &Call) {
+        let new = self.counts(call);
+        if new > 0 {
+            self.unresolved_paths = self.unresolved_paths.saturating_add(new);
+            self.counted.extend(call.id.clone());
+            let excess = self.counted.len().saturating_sub(MAX_COUNTED);
+            self.counted.drain(..excess);
+        }
+        for (root, read_only) in &call.roots {
+            if let Some(known) = self.repositories.iter_mut().find(|t| &t.root == root) {
+                known.read_only &= read_only;
+            } else if self.repositories.len() < MAX_REPOS {
+                self.repositories.push(Touched {
+                    root: root.clone(),
+                    first_ms: call.first_ms,
+                    read_only: *read_only,
+                });
+            } else {
+                self.truncated = true;
+            }
+        }
+    }
 }
 
 /// Record the repositories one tool call touches, if the check is on.
@@ -62,9 +129,28 @@ pub(crate) fn note(payload: &str, default_root: &Path, config_override: Option<&
     // A completed call began `duration_ms` ago, and what it wrote is this
     // session's work.
     let first_ms = now_ms().saturating_sub(input.duration_ms.unwrap_or(0));
-    let roots: BTreeSet<PathBuf> = places.iter().filter_map(|p| top_level(p)).collect();
+    let mut call = Call {
+        first_ms,
+        id: input.tool_use_id.as_deref().map(file_stem),
+        ..Call::default()
+    };
+    let command = raw["tool_input"]["command"].as_str();
+    if let (Some("Bash"), Some(command)) = (raw["tool_name"].as_str(), command) {
+        let home = std::env::var("HOME").ok().filter(|home| !home.is_empty());
+        for base in &places {
+            let reached = reach::read(command, base, home.as_deref());
+            call.unresolved += reached.unresolved;
+            for (place, read_only) in reached.places {
+                call.reach(&place, read_only);
+            }
+        }
+    } else {
+        for place in &places {
+            call.reach(place, false);
+        }
+    }
     let stored = match (input.session_id.as_deref(), super::state_dir()) {
-        (Some(id), Some(dir)) => add(&dir, id, &roots, first_ms).map_err(|e| e.kind().to_string()),
+        (Some(id), Some(dir)) => add(&dir, id, &call).map_err(|e| e.kind().to_string()),
         (None, _) => Err("no session id".to_string()),
         (_, None) => Err("no state directory".to_string()),
     };
@@ -77,8 +163,17 @@ pub(crate) fn note(payload: &str, default_root: &Path, config_override: Option<&
     }
 }
 
-/// The directories and files a tool call names, or `None` for a tool that is
-/// neither a shell nor an edit.
+impl Call {
+    fn reach(&mut self, place: &Path, read_only: bool) {
+        if let Some(root) = top_level(place) {
+            let known = self.roots.entry(root).or_insert(true);
+            *known &= read_only;
+        }
+    }
+}
+
+/// The directory a shell call starts in or the files an edit names, or `None`
+/// for a tool that is neither.
 fn places(raw: &Value, cwd: &Path) -> Option<Vec<PathBuf>> {
     let args = &raw["tool_input"];
     let named = |keys: &[&str]| -> Vec<PathBuf> {
@@ -161,19 +256,13 @@ pub(super) fn load(dir: &Path, session: &str) -> io::Result<Option<Session>> {
     }
 }
 
-/// Add `roots`. The file is written even when there are none, so the stop can
-/// tell "worked outside any repository" from "nothing was ever recorded".
-fn add(dir: &Path, session: &str, roots: &BTreeSet<PathBuf>, first_ms: u64) -> io::Result<()> {
-    let missing = |known: &Session| {
-        roots
-            .iter()
-            .filter(|root| !known.repositories.iter().any(|t| &t.root == *root))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
+/// Add one call. The file is written even when it reached no repository, so
+/// the stop can tell "worked outside any repository" from "nothing was ever
+/// recorded".
+fn add(dir: &Path, session: &str, call: &Call) -> io::Result<()> {
     // The common case: nothing new, so no lock and no write.
     if let Ok(Some(known)) = load(dir, session) {
-        if known.truncated || missing(&known).is_empty() {
+        if known.covers(call) {
             return Ok(());
         }
     }
@@ -185,13 +274,7 @@ fn add(dir: &Path, session: &str, roots: &BTreeSet<PathBuf>, first_ms: u64) -> i
         prune(dir);
         Session::default()
     });
-    for root in missing(&known) {
-        if known.repositories.len() >= MAX_REPOS {
-            known.truncated = true;
-            break;
-        }
-        known.repositories.push(Touched { root, first_ms });
-    }
+    known.record(call);
     write_private(dir, &session_path(dir, session), &known)
 }
 

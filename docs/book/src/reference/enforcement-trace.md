@@ -77,7 +77,7 @@ negative value.
 | `governed` | the pre-edit guard | which governed rules spoke, by name |
 | `fail_open` | anywhere on the guard path | the guard degraded, and why-kind |
 | `stop_invoked` | `yupana hook stop` | the stop hook ran, with its `mode` |
-| `stop_check` | `yupana hook stop` | outstanding work in the touched repositories; see [Stop Check](stop-check.md) |
+| `stop_check` | `yupana hook stop` | outstanding work in the touched repositories, and which were only read; see [Stop Check](stop-check.md) |
 | `stop_touch_failed` | the tool hooks | a touched repository could not be recorded |
 | `hosting_overclaim` | the projection refresh | policies claiming a stronger layer than the one evaluating them |
 | `command` | the CLI | deliberate tool use — the leverage signal |

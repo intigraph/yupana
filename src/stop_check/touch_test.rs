@@ -8,6 +8,15 @@ fn repo(dir: &Path, name: &str) -> PathBuf {
     fs::canonicalize(root).unwrap()
 }
 
+/// A call that may write in every one of `roots`.
+fn call(roots: impl IntoIterator<Item = PathBuf>, first_ms: u64) -> Call {
+    Call {
+        roots: roots.into_iter().map(|root| (root, false)).collect(),
+        first_ms,
+        ..Call::default()
+    }
+}
+
 #[test]
 fn shell_calls_name_their_directory_and_edits_their_path() {
     let cwd = Path::new("/w");
@@ -52,15 +61,15 @@ fn the_first_touch_is_kept_and_the_file_is_private() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state/stop-check");
     let root = repo(dir.path(), "r");
-    let roots = BTreeSet::from([root.clone()]);
-    add(&state, "s-1", &roots, 100).unwrap();
-    add(&state, "s-1", &roots, 900).unwrap();
+    add(&state, "s-1", &call([root.clone()], 100)).unwrap();
+    add(&state, "s-1", &call([root.clone()], 900)).unwrap();
     let known = load(&state, "s-1").unwrap().unwrap();
     assert_eq!(
         known.repositories,
         [Touched {
             root,
-            first_ms: 100
+            first_ms: 100,
+            read_only: false,
         }]
     );
     assert!(load(&state, "s-2").unwrap().is_none());
@@ -80,8 +89,8 @@ fn parallel_calls_do_not_lose_each_others_repositories() {
         for i in 0..12 {
             let dir = dir.path();
             scope.spawn(move || {
-                let roots = BTreeSet::from([PathBuf::from(format!("/r/{i}"))]);
-                add(dir, "s", &roots, 1).unwrap();
+                let root = PathBuf::from(format!("/r/{i}"));
+                add(dir, "s", &call([root], 1)).unwrap();
             });
         }
     });
@@ -92,10 +101,8 @@ fn parallel_calls_do_not_lose_each_others_repositories() {
 #[test]
 fn the_list_is_bounded_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
-    let roots = (0..=MAX_REPOS)
-        .map(|i| PathBuf::from(format!("/r/{i}")))
-        .collect();
-    add(dir.path(), "s", &roots, 1).unwrap();
+    let roots = (0..=MAX_REPOS).map(|i| PathBuf::from(format!("/r/{i}")));
+    add(dir.path(), "s", &call(roots, 1)).unwrap();
     let known = load(dir.path(), "s").unwrap().unwrap();
     assert_eq!(known.repositories.len(), MAX_REPOS);
     assert!(known.truncated);
@@ -105,8 +112,7 @@ fn the_list_is_bounded_and_says_so() {
 fn a_damaged_file_is_an_error_and_is_not_replaced() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(session_path(dir.path(), "s"), "{broken").unwrap();
-    let roots = BTreeSet::from([PathBuf::from("/r")]);
-    assert!(add(dir.path(), "s", &roots, 1).is_err());
+    assert!(add(dir.path(), "s", &call([PathBuf::from("/r")], 1)).is_err());
     assert!(load(dir.path(), "s").is_err());
 }
 
@@ -122,9 +128,9 @@ fn a_session_id_cannot_leave_the_directory() {
 #[test]
 fn old_session_files_go_and_live_ones_stay() {
     let dir = tempfile::tempdir().unwrap();
-    let roots = BTreeSet::new();
+    let nothing = call([], 1);
     for name in ["old", "live"] {
-        add(dir.path(), name, &roots, 1).unwrap();
+        add(dir.path(), name, &nothing).unwrap();
     }
     let long_ago = SystemTime::now() - MAX_AGE - Duration::from_secs(60);
     for name in ["old", "live"] {
@@ -133,7 +139,56 @@ fn old_session_files_go_and_live_ones_stay() {
         file.set_modified(long_ago).unwrap();
     }
     write_report(dir.path(), "live", &json!({})).unwrap();
-    add(dir.path(), "new", &roots, 1).unwrap();
+    add(dir.path(), "new", &nothing).unwrap();
     assert!(load(dir.path(), "old").unwrap().is_none());
     assert!(load(dir.path(), "live").unwrap().is_some());
+}
+
+#[test]
+fn a_repository_stays_read_only_until_one_call_may_write_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = PathBuf::from("/r");
+    let seen = |read_only| Call {
+        roots: BTreeMap::from([(root.clone(), read_only)]),
+        ..Call::default()
+    };
+    let read_only = || load(dir.path(), "s").unwrap().unwrap().repositories[0].read_only;
+    add(dir.path(), "s", &seen(true)).unwrap();
+    assert!(read_only());
+    add(dir.path(), "s", &seen(false)).unwrap();
+    assert!(!read_only());
+    add(dir.path(), "s", &seen(true)).unwrap();
+    assert!(!read_only());
+}
+
+#[test]
+fn a_file_from_before_the_mark_existed_is_not_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = r#"{"repositories":[{"root":"/r","first_ms":7}],"truncated":false}"#;
+    fs::write(session_path(dir.path(), "s"), old).unwrap();
+    let known = load(dir.path(), "s").unwrap().unwrap();
+    assert_eq!(
+        (known.repositories[0].read_only, known.unresolved_paths),
+        (false, 0)
+    );
+}
+
+#[test]
+fn unresolved_paths_add_up_and_one_call_counts_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let seen = |id: Option<&str>| Call {
+        unresolved: 2,
+        id: id.map(str::to_string),
+        ..Call::default()
+    };
+    // The hooks before and after a call both report it.
+    for id in [Some("a"), Some("b"), Some("a"), Some("b"), None, None] {
+        add(dir.path(), "s", &seen(id)).unwrap();
+    }
+    for i in 0..2 * MAX_COUNTED {
+        add(dir.path(), "s", &seen(Some(&format!("n{i}")))).unwrap();
+    }
+    let known = load(dir.path(), "s").unwrap().unwrap();
+    assert_eq!(known.unresolved_paths, 8 + 4 * MAX_COUNTED as u64);
+    assert_eq!(known.counted.len(), MAX_COUNTED);
 }

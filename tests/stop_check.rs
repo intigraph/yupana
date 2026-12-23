@@ -518,6 +518,279 @@ fn the_check_changes_nothing_in_the_repository() {
     assert!(before == snapshot(), "the repository changed");
 }
 
+/// What a stop says after one shell call that is announced but not run:
+/// `(repository, read only by command)` and the unresolved paths. `@` in the
+/// command is the directory that holds the repositories.
+fn reached(world: &World, session: &str, command: &str) -> (Vec<(String, bool)>, u64) {
+    let command = command.replace('@', s(&world.path("")).trim_end_matches('/'));
+    let call = json!({"session_id": session, "cwd": world.path("home-checkout"),
+        "tool_name": "Bash", "tool_use_id": "t1", "hook_event_name": "PreToolUse",
+        "tool_input": {"command": command}});
+    // Both hooks see one call; it must not count twice.
+    world.hook("pre-bash", &call);
+    world.hook("post-bash", &call);
+    world.hook(
+        "stop",
+        &json!({"session_id": session, "cwd": world.path("")}),
+    );
+    let row = world.metrics("stop_check").pop().unwrap();
+    let mut repos: Vec<_> = row["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let name = r["repo"].as_str().unwrap().to_string();
+            (name, r["read_only_by_command"] == json!(true))
+        })
+        .collect();
+    repos.sort();
+    (repos, row["unresolved_paths"].as_u64().unwrap_or(0))
+}
+
+/// `home-checkout`, where every call starts, beside `other`, `third`,
+/// `a b` and `home/mine`.
+fn several() -> World {
+    let world = World::report();
+    for name in ["home-checkout", "other", "third", "a b", "home/mine"] {
+        let root = world.path(name);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        git(&root, &["init", "-q"]);
+    }
+    world
+}
+
+/// Each command, the repositories it reaches (`-` for read only) beside the
+/// checkout it starts in, and the unresolved paths.
+fn check(cases: &[(&str, &[&str], u64)]) {
+    let world = several();
+    for (i, (command, expected, unresolved)) in cases.iter().enumerate() {
+        let (repos, count) = reached(&world, &format!("s{i}"), command);
+        let mut expected: Vec<(String, bool)> = expected
+            .iter()
+            .map(|name| (name.trim_start_matches('-').into(), name.starts_with('-')))
+            .collect();
+        expected.sort();
+        assert_eq!((repos, count), (expected, *unresolved), "{command}");
+    }
+}
+
+#[test]
+fn a_repository_reached_by_a_directory_change_is_seen() {
+    check(&[
+        ("cd ../other && make", &["-home-checkout", "other"], 0),
+        ("cd '@/a b' && make", &["-home-checkout", "a b"], 0),
+        ("cd @/a\\ b/sub; make", &["-home-checkout", "a b"], 0),
+        (
+            "pushd ../other; make; popd; make",
+            &["home-checkout", "other"],
+            0,
+        ),
+        (
+            "cd ../other && cd ../third && make",
+            &["-home-checkout", "-other", "third"],
+            0,
+        ),
+        ("cd ~/mine && make", &["-home-checkout", "mine"], 0),
+        ("cd \"$HOME/mine\" && make", &["-home-checkout", "mine"], 0),
+        (
+            "(cd ../other && make) && cd ../third && git add x",
+            &["-home-checkout", "other", "third"],
+            0,
+        ),
+    ]);
+}
+
+#[test]
+fn a_repository_named_to_git_is_seen() {
+    check(&[
+        (
+            "git -C ../other commit -m x",
+            &["-home-checkout", "other"],
+            0,
+        ),
+        ("git -C .. -C 'a b' add x", &["-home-checkout", "a b"], 0),
+        (
+            "git -C ../other --work-tree=../third checkout .",
+            &["-home-checkout", "other", "third"],
+            0,
+        ),
+        (
+            "git -C ../other --work-tree ../third checkout .",
+            &["-home-checkout", "other", "third"],
+            0,
+        ),
+        (
+            "cd ../other && git -C ../third push",
+            &["-home-checkout", "-other", "third"],
+            0,
+        ),
+    ]);
+}
+
+#[test]
+fn a_repository_where_a_command_writes_a_file_is_seen() {
+    check(&[
+        ("echo x > ../other/new.txt", &["-home-checkout", "other"], 0),
+        (
+            "echo x >> \"@/a b/new file\"",
+            &["-home-checkout", "a b"],
+            0,
+        ),
+        (
+            "cat <<'X' > @/other/new\nhi\nX",
+            &["-home-checkout", "other"],
+            0,
+        ),
+        (
+            "cd ../other && cat > new <<'X'\nhi\nX",
+            &["-home-checkout", "other"],
+            0,
+        ),
+        (
+            "ls | tee -a ../other/a ../third/b",
+            &["-home-checkout", "other", "third"],
+            0,
+        ),
+        (
+            "sed -i 's/a/b/' ../other/a",
+            &["-home-checkout", "other"],
+            0,
+        ),
+        ("cp a ../other/", &["-home-checkout", "other"], 0),
+        (
+            "mv ../third/a ../other/",
+            &["-home-checkout", "other", "third"],
+            0,
+        ),
+        (
+            "install -m 644 a ../other/b",
+            &["-home-checkout", "other"],
+            0,
+        ),
+    ]);
+}
+
+#[test]
+fn a_repository_that_was_only_read_is_marked() {
+    check(&[
+        ("git -C ../other log -3", &["-home-checkout", "-other"], 0),
+        (
+            "cd ../other && cat f | head && git status",
+            &["-home-checkout", "-other"],
+            0,
+        ),
+        (
+            "cd ../other && ls && ./build",
+            &["-home-checkout", "other"],
+            0,
+        ),
+    ]);
+}
+
+#[test]
+fn a_path_the_text_does_not_say_is_counted_and_never_guessed() {
+    check(&[
+        ("cd $WT && make", &["home-checkout"], 1),
+        (
+            "git -C \"$WT\" add x; git -C $(pwd)/../other add x",
+            &["-home-checkout"],
+            2,
+        ),
+        ("cd ../oth* && make > $LOG", &["home-checkout"], 2),
+        ("WT=../other; cd $WT; cd ../third", &["home-checkout"], 2),
+        ("cd @/nowhere/else && cd / && ls", &["home-checkout"], 0),
+    ]);
+}
+
+#[test]
+fn text_in_a_heredoc_or_in_quotes_is_not_a_command() {
+    check(&[
+        (
+            "cat <<'X' | cat > ../third/note\ncd @/other\ngit -C @/other add x\nX",
+            &["-home-checkout", "third"],
+            0,
+        ),
+        (
+            "cd ../third && git commit -m 'then cd @/other > @/other/x'",
+            &["-home-checkout", "third"],
+            0,
+        ),
+    ]);
+}
+
+#[test]
+fn a_dirty_repository_that_was_only_read_can_be_left_out() {
+    let world = World::report();
+    let (mine, other) = (world.repo("mine"), world.repo("other"));
+    fs::write(other.join("tracked.txt"), "someone's work\n").unwrap();
+    world.bash(&mine, "git -C ../other log -1 && touch ignored");
+    fs::remove_file(mine.join("ignored")).unwrap();
+    let report = world.stop(&mine);
+    assert_eq!(report["repositories"][1]["read_only_by_command"], true);
+    let metrics = world.metrics("stop_check");
+    let m = &metrics[0];
+    assert_eq!(m["verdict"], "would_refuse");
+    assert_eq!(m["verdict_without_read_only"], "clean");
+    assert_eq!(m["repositories_read_only"], 1);
+    // One call that may write there, and it counts.
+    world.bash(&mine, "cd ../other && git add -A");
+    world.stop(&mine);
+    let metrics = world.metrics("stop_check");
+    assert_eq!(metrics[1]["verdict_without_read_only"], "would_refuse");
+    assert_eq!(metrics[1]["repositories_read_only"], 0);
+}
+
+#[test]
+fn a_very_long_command_stays_inside_the_time_limit_of_the_hook() {
+    let world = several();
+    let fill = |part: &str| part.repeat(100 * 1024 / part.len() + 1);
+    // One large file, as an agent writes it, through both hooks.
+    let heredoc = format!("cat > ../other/f <<'X'\n{}X", fill("cd /x 'y\n"));
+    // Many small commands, through the hook that does little but this check.
+    let changes = fill("cd ../third; echo \"$A\" b;\n") + "cd ../other; make";
+    let chain = fill("ls 'a b' && ") + "cd ../other && make";
+    let quotes = format!("cd ../other; make {}", fill("'a'\\ "));
+    let cases = [
+        ("pre-bash", &heredoc),
+        ("post-bash", &heredoc),
+        ("post-bash", &changes),
+        ("post-bash", &chain),
+        ("post-bash", &quotes),
+    ];
+    for (i, (event, command)) in cases.into_iter().enumerate() {
+        assert!(command.len() > 100 * 1024);
+        let session = format!("s{i}");
+        let started = Instant::now();
+        world.hook(
+            event,
+            &json!({"session_id": session, "cwd": world.path("home-checkout"),
+                    "tool_name": "Bash", "tool_input": {"command": command}}),
+        );
+        let taken = started.elapsed();
+        assert!(taken < Duration::from_secs(5), "case {i} took {taken:?}");
+        world.hook(
+            "stop",
+            &json!({"session_id": session, "cwd": world.path("")}),
+        );
+        let row = world.metrics("stop_check").pop().unwrap();
+        let repos = row["repos"].as_array().unwrap();
+        assert!(repos.iter().any(|r| r["repo"] == "other"), "case {i}");
+    }
+}
+
+#[test]
+fn a_command_that_names_other_repositories_leaves_nothing_when_the_check_is_off() {
+    let world = World::new("");
+    let (mine, other) = (world.repo("mine"), world.repo("other"));
+    let command = format!("cd {} && cat > f <<'X'\nhi\nX\ncd $WT", s(&other));
+    let call = json!({"session_id": "s1", "cwd": mine, "tool_name": "Bash",
+                      "tool_input": {"command": command}});
+    world.hook("pre-bash", &call);
+    world.hook("post-bash", &call);
+    assert!(!world.path("state/stop-check").exists(), "state was kept");
+    assert!(world.metrics("stop_touch_failed").is_empty());
+}
+
 #[test]
 fn the_bundle_wires_stop_for_every_harness_and_its_evidence_reads_the_receipt() {
     let bundle = yupana::hooks_install::bundle();

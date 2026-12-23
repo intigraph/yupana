@@ -1,12 +1,42 @@
 //! Literal argv routing for shell execution wrappers. No input is executed.
-use super::{Command, Parsed};
+use super::{Command, Effect, EffectKind, Parsed, PathWord};
 
 const MAX_DEPTH: usize = 16;
 
 pub(super) fn expand(parsed: &mut Parsed, depth: usize) {
     let commands = std::mem::take(&mut parsed.commands);
-    for command in commands {
+    // Routing changes how many commands there are, so each effect moves with
+    // the command it stood before.
+    let mut effects = std::mem::take(&mut parsed.effects).into_iter().peekable();
+    for (index, command) in commands.into_iter().enumerate() {
+        while let Some(effect) = effects.next_if(|effect| effect.before <= index) {
+            keep(effect, parsed);
+        }
         route(command, parsed, depth);
+    }
+    for effect in effects {
+        keep(effect, parsed);
+    }
+}
+
+fn keep(mut effect: Effect, out: &mut Parsed) {
+    effect.before = out.commands.len();
+    out.effects.push(effect);
+}
+
+/// A `cd` that a wrapper's own option performs before it runs the command.
+fn change_directory(command: &Command, directory: &str, path: PathWord) -> Command {
+    Command {
+        #[cfg(feature = "quipu")]
+        heredoc: None,
+        text: command.text.clone(),
+        words: vec!["cd".into(), directory.into()],
+        paths: vec![PathWord::literal("cd"), path],
+        dynamic_words: command.dynamic_words.clone(),
+        scope: command.scope.clone(),
+        deferred: command.deferred,
+        conditional: command.conditional,
+        source_span: None,
     }
 }
 
@@ -63,18 +93,13 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 };
                 if let Some(directory) = attached_directory {
                     let directory = directory.to_owned();
+                    let option = &word[..word.len() - directory.len()];
+                    let path = command.paths[at].after(option);
+                    let path = path.unwrap_or_else(|| PathWord::literal(&directory));
                     command.scope.extend([usize::MAX - 1, out.commands.len()]);
                     command.source_span = None;
-                    out.commands.push(Command {
-                        #[cfg(feature = "quipu")]
-                        heredoc: None,
-                        text: command.text.clone(),
-                        words: vec!["cd".into(), directory],
-                        dynamic_words: command.dynamic_words.clone(),
-                        scope: command.scope.clone(),
-                        deferred: command.deferred,
-                        source_span: None,
-                    });
+                    let change = change_directory(&command, &directory, path);
+                    out.commands.push(change);
                     at += 1;
                     continue;
                 }
@@ -86,8 +111,13 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                     };
                     match shell_words::split(value) {
                         Ok(mut split) if !value.contains('$') => {
+                            // `env` splits without expanding anything.
+                            let mut paths: Vec<_> =
+                                split.iter().map(|word| PathWord::literal(word)).collect();
+                            paths.extend(command.paths.iter().skip(at + 2).cloned());
                             split.extend(command.words.iter().skip(at + 2).cloned());
                             command.words = split;
+                            command.paths = paths;
                             route(command, out, depth + 1);
                         }
                         _ => {
@@ -100,19 +130,12 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 if (program == "env" && matches!(word.as_str(), "-C" | "--chdir"))
                     || (program == "sudo" && matches!(word.as_str(), "-D" | "--chdir"))
                 {
-                    if let Some(directory) = command.words.get(at + 1) {
+                    if let Some(directory) = command.words.get(at + 1).cloned() {
+                        let path = command.paths[at + 1].clone();
                         command.scope.extend([usize::MAX - 1, out.commands.len()]);
                         command.source_span = None;
-                        out.commands.push(Command {
-                            #[cfg(feature = "quipu")]
-                            heredoc: None,
-                            text: command.text.clone(),
-                            words: vec!["cd".into(), directory.clone()],
-                            dynamic_words: command.dynamic_words.clone(),
-                            scope: command.scope.clone(),
-                            deferred: command.deferred,
-                            source_span: None,
-                        });
+                        let change = change_directory(&command, &directory, path);
+                        out.commands.push(change);
                         at += 2;
                         continue;
                     }
@@ -223,6 +246,7 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                 return;
             }
             command.words.drain(..at);
+            command.paths.drain(..at);
             route(command, out, depth + 1);
         }
         "bash" | "sh" | "eval" => {
@@ -249,28 +273,46 @@ fn route(mut command: Command, out: &mut Parsed, depth: usize) {
                     }
                     at += 1;
                 }
-                let Some(code) = code else { return };
+                let Some(code) = code else {
+                    // A script file or standard input.
+                    out.effects.push(Effect {
+                        before: out.commands.len(),
+                        scope: command.scope,
+                        what: EffectKind::Opaque,
+                    });
+                    return;
+                };
                 code
             };
-            let mut inner = super::parse_at_depth(&code, depth + 1);
+            let inner = super::parse_at_depth(&code, depth + 1);
             out.incomplete |= inner.incomplete;
+            out.partial |= inner.partial;
             for mut unresolved in inner.unresolved {
                 unresolved.scope = command.scope.clone();
                 unresolved.text = command.text.clone();
                 out.unresolved.push(unresolved);
             }
             let shell_scope = out.commands.len();
-            for mut child in inner.commands.drain(..) {
+            let within = |inner: Vec<usize>| {
                 let mut scope = command.scope.clone();
                 if program != "eval" {
                     // A shell's cd cannot change its caller. Use a namespace
                     // outside byte offsets for the synthetic execution scope.
                     scope.extend([usize::MAX, shell_scope]);
                 }
-                scope.extend(child.scope);
-                child.scope = scope;
+                scope.extend(inner);
+                scope
+            };
+            for mut effect in inner.effects {
+                effect.before += shell_scope;
+                effect.scope = within(effect.scope);
+                out.effects.push(effect);
+            }
+            for mut child in inner.commands {
+                child.scope = within(child.scope);
                 child.text = command.text.clone();
                 child.deferred |= command.deferred;
+                child.conditional |= command.conditional;
                 child.source_span = None;
                 out.commands.push(child);
             }
