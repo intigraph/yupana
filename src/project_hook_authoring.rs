@@ -9,7 +9,7 @@ SELECT DISTINCT ?policy ?retry WHERE {
   ?policy a a:Policy ;
           a:targets "harness-hook" ;
           a:boundary "action" ;
-          a:effect "advise" ;
+          a:effect "warn" ;
           a:constraintClass "soft" ;
           a:verificationPoint "PAA" ;
           a:selector ?selector ;

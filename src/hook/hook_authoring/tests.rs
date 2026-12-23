@@ -121,7 +121,7 @@ fn bash_writes_and_reads() {
         "mv source .codex/hooks.json",
         "sed -i 's/old/new/' .claude/settings.json",
     ] {
-        check_case(dir.path(), &HookInput::default(), Some(cmd), true)
+        check_case(dir.path(), &HookInput::default(), Some(cmd), true);
     }
     for cmd in [
         "cat .claude/hooks/run.sh",
@@ -137,7 +137,7 @@ fn bash_writes_and_reads() {
         "echo foo > src/hooks/useBar.ts",
         "tee .git/hooks/pre-commit",
     ] {
-        check_case(dir.path(), &HookInput::default(), Some(cmd), false)
+        check_case(dir.path(), &HookInput::default(), Some(cmd), false);
     }
 }
 
@@ -171,4 +171,61 @@ fn native_patch_and_per_path_notice() {
             assert_eq!(run(), Outcome::Allow);
         }
     }
+}
+
+#[test]
+fn declaration_resolves_against_projection_namespace() {
+    let ns = crate::project_queries::ONTOLOGY_NAMESPACE;
+    let turtle = std::fs::read("docs/book/src/reference/hook-authoring.ttl").unwrap();
+    let triples = oxttl::TurtleParser::new()
+        .with_base_iri(ns)
+        .unwrap()
+        .for_reader(turtle.as_slice())
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    for (property, expected) in [
+        ("retryAdvice", DEFAULT),
+        ("effect", "warn"),
+        ("targets", "harness-hook"),
+    ] {
+        assert!(triples.iter().any(|t| t.subject.to_string()
+            == format!("<{ns}policy_hook-authoring>")
+            && t.predicate.as_str() == format!("{ns}{property}")
+            && t.object.to_string() == format!("\"{expected}\"")));
+    }
+}
+
+#[test]
+fn native_patch_compares_complete_settings() {
+    let dir = fixture();
+    let root = dir.path();
+    let file = root.join(".claude/settings.json");
+    let old = fs::read_to_string(&file).unwrap();
+    for (new, fires) in [
+        (old.replace("old", "updated"), true),
+        (old.replace("one", "two"), false),
+    ] {
+        let patch=format!("*** Begin Patch\n*** Update File: .claude/settings.json\n@@\n-{old}\n+{new}\n*** End Patch");
+        let payload = json!({"tool_name":"apply_patch","tool_input":{"command":patch}});
+        let inputs = super::super::codex_patch::inputs(&payload, root).unwrap();
+        check_case(root, &HookInput::parse(&inputs[0]).unwrap(), None, fires);
+    }
+    fs::write(&file, "{").unwrap();
+    let input = HookInput::parse(
+        &json!({"tool_name":"Write","tool_input":{"file_path":file,"content":old}}).to_string(),
+    )
+    .unwrap();
+    check_case(root, &input, None, false);
+}
+
+#[test]
+fn model_gets_context_without_a_permission_decision() {
+    let envelope = super::super::pre_edit::advisory_envelope("{}", &format!("{PREFIX}: {DEFAULT}"));
+    let result: Value = serde_json::from_str(&envelope).unwrap();
+    let output = &result["hookSpecificOutput"];
+    assert!(output["additionalContext"]
+        .as_str()
+        .unwrap()
+        .contains(DEFAULT));
+    assert!(output.get("permissionDecision").is_none());
 }

@@ -103,18 +103,7 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
                 .into_iter()
                 .fold(super::pre_edit::Outcome::Allow, combine_advisories);
             #[cfg(feature = "quipu")]
-            let outcome = if !matches!(outcome, super::pre_edit::Outcome::Deny(_)) {
-                let advice = input
-                    .as_ref()
-                    .and_then(|i| {
-                        let config = crate::config::YupanaConfig::resolve(None, &root).ok()?;
-                        Some(super::hook_authoring::check(&config, i, &root, Some(&cmd)))
-                    })
-                    .unwrap_or(super::pre_edit::Outcome::Allow);
-                combine_advisories(outcome, advice)
-            } else {
-                outcome
-            };
+            let outcome = super::hook_authoring::bash_advice(outcome, input.as_ref(), &root, &cmd);
             match outcome {
                 super::pre_edit::Outcome::Allow => {}
                 super::pre_edit::Outcome::Deny(reason) => {

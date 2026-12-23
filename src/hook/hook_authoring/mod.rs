@@ -45,7 +45,11 @@ fn target(path: &Path) -> Option<Target> {
         return Some(Target::Settings);
     }
     let hooks = parent.ancestors().find(|p| p.ends_with("hooks"))?;
-    let known = hooks.parent()?.file_name()?.to_str().is_some_and(harness);
+    let known = hooks
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(harness);
     let stem = path
         .file_stem()?
         .to_str()?
@@ -64,7 +68,7 @@ fn target(path: &Path) -> Option<Target> {
     .iter()
     .any(|e| stem.starts_with(e));
     let script = matches!(
-        path.extension().and_then(|s| s.to_str()),
+        path.extension().and_then(std::ffi::OsStr::to_str),
         None | Some("sh" | "bash" | "py" | "js" | "mjs" | "cjs" | "ts" | "rb" | "ps1" | "zsh")
     );
     (script && (known || event)).then_some(Target::Script)
@@ -226,17 +230,13 @@ pub(super) fn check(
     {
         return Outcome::Allow;
     }
-    let routed = match command {
-        Some(cmd) => {
-            cmd.contains("hooks") || cmd.contains("settings.") || cmd.contains("config.toml")
-        }
-        None => input
+    if command.is_none()
+        && !input
             .tool_input
             .file_path
             .as_ref()
-            .is_some_and(|p| target(&root.join(p)).is_some()),
-    };
-    if !routed {
+            .is_some_and(|p| target(&root.join(p)).is_some())
+    {
         return Outcome::Allow;
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
@@ -251,4 +251,24 @@ pub(super) fn check(
         root,
         command,
     )
+}
+
+pub(super) fn bash_advice(
+    outcome: Outcome,
+    input: Option<&HookInput>,
+    root: &Path,
+    cmd: &str,
+) -> Outcome {
+    if matches!(outcome, Outcome::Deny(_))
+        || !["hooks", "settings.", "config.toml"]
+            .iter()
+            .any(|s| cmd.contains(s))
+    {
+        return outcome;
+    }
+    let Some(input) = input else { return outcome };
+    let Ok(config) = YupanaConfig::resolve(None, root) else {
+        return outcome;
+    };
+    super::pre_bash::combine_advisories(outcome, check(&config, input, root, Some(cmd)))
 }

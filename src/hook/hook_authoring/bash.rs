@@ -37,12 +37,12 @@ pub(super) fn writes(command: &str, root: &Path) -> Vec<PathBuf> {
                 }
                 let mut stmt = node.parent().unwrap();
                 if stmt.kind() == "heredoc_redirect" {
-                    stmt = stmt.parent().unwrap()
+                    stmt = stmt.parent().unwrap();
                 }
                 let body = stmt.child_by_field_name("body").unwrap_or(stmt);
                 let data = heredoc(stmt, command).or_else(|| output(body, command, root));
                 if written(&path, data, op.contains(">>")) {
-                    found.push(path)
+                    found.push(path);
                 }
             }
             "command" => {
@@ -62,7 +62,7 @@ pub(super) fn writes(command: &str, root: &Path) -> Vec<PathBuf> {
                             dest.push(name);
                         }
                         if target(&dest).is_some() && written(&dest, read(&source), false) {
-                            found.push(dest)
+                            found.push(dest);
                         }
                     }
                     "tee" => {
@@ -83,7 +83,7 @@ pub(super) fn writes(command: &str, root: &Path) -> Vec<PathBuf> {
                                 data,
                                 args.iter().any(|a| a == "-a" || a == "--append"),
                             ) {
-                                found.push(path)
+                                found.push(path);
                             }
                         }
                     }
@@ -96,7 +96,7 @@ pub(super) fn writes(command: &str, root: &Path) -> Vec<PathBuf> {
                             for file in paths {
                                 let path = root.join(file);
                                 if changed(&path, |old| substitute(expr, old)) {
-                                    found.push(path)
+                                    found.push(path);
                                 }
                             }
                         }
