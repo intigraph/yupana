@@ -211,3 +211,170 @@ fn modes_and_limits() {
         );
     }
 }
+
+#[test]
+fn bundle_leaves_bash_to_host() {
+    let bundle: Value = serde_json::from_str(include_str!("../hooks/yupana.bundle.json")).unwrap();
+    let hooks = bundle["hooks"].as_array().unwrap();
+    assert!(hooks
+        .iter()
+        .all(|h| !h["command"].as_str().unwrap().contains("pre-bash")));
+    assert_eq!(
+        hooks
+            .iter()
+            .filter(|h| h["command"].as_str().unwrap().contains("pre-mcp"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn gateway_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let tool = "mcp__other__quipu_tool";
+    for endpoint in ["/EPISODE?x=y", "knot", "/mapping/apply"] {
+        case(
+            root,
+            tool,
+            &json!({"endpoint":endpoint,"input":{"graph":"urn:example:private:x"}}),
+            true,
+        );
+    }
+    for (endpoint, deny) in [("/query", false), ("retract", false), ("/UpDaTe?x=1", true)] {
+        case(
+            root,
+            tool,
+            &json!({"endpoint":endpoint,"input":{"update":"LOAD <urn:s> INTO GRAPH <urn:example:private:x>"}}),
+            deny,
+        );
+    }
+    case(
+        root,
+        tool,
+        &json!({"endpoint":"update","input":{"update":"CLEAR GRAPH <urn:example:private:x>"}}),
+        false,
+    );
+    for args in [json!({}), json!({"endpoint":3})] {
+        assert!(hook(root, "enforce", &rules(), tool, &args).contains("NOT EVALUATED"));
+    }
+}
+
+fn shell_pairs(deny: &[&str], allow: &[&str]) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("body"), "urn:example:private:x").unwrap();
+    for (commands, denied) in [(deny, true), (allow, false)] {
+        for cmd in commands {
+            case(dir.path(), "Bash", &json!({"command":cmd}), denied);
+        }
+    }
+}
+
+#[test]
+fn curl_forms() {
+    shell_pairs(
+        &[
+            "curl -sd @body quipu.example/set",
+            "curl -sSd 'urn:example:private:x' quipu.example/set",
+            "curl -fsSd@body quipu.example/set",
+            "curl -sT body quipu.example/import",
+            "curl -sF file=@body quipu.example/episode",
+            "curl --form=file=@body quipu.example/episode",
+            "curl --form-string graph=urn:example:private:x quipu.example/set",
+            "curl --data=urn:example:private:x quipu.example/set",
+            "curl --url-query graph=urn:example:private:x -d public quipu.example/set",
+        ],
+        &[
+            "curl -soout -sd public quipu.example/set",
+            "curl -sH'd: urn:example:private:x' -d public quipu.example/set",
+            "curl -sd@body quipu.example/query",
+            "curl --form-string file=@body quipu.example/set",
+        ],
+    );
+}
+
+#[test]
+fn scoped_uncertainty() {
+    let dir = tempfile::tempdir().unwrap();
+    for mode in ["advise", "enforce"] {
+        for cmd in [
+            r#"curl -H "Authorization: $TOKEN" https://elsewhere.example/episode -d "$BODY""#,
+            r#"curl -sH"$TOKEN" https://elsewhere.example/path?q=$VALUE"#,
+            "curl quipu.example/query -d $DATA",
+            "curl -H $TOKEN quipu.example/set -d public",
+            "ingest-episode.py --server http://localhost $FILE",
+        ] {
+            let output = hook(dir.path(), mode, &rules(), "Bash", &json!({"command":cmd}));
+            assert!(!output.contains("private graph"), "{cmd}: {output}");
+        }
+        for cmd in [
+            "curl -sK settings quipu.example/set",
+            "curl --config=settings quipu.example/set",
+            "curl -sXPOST quipu.example/set",
+            "curl -sd $BODY quipu.example/set",
+            "ingest-episode.py --server http://quipu.example $FILE",
+            "wget --method POST quipu.example/set",
+        ] {
+            let args = json!({"command":cmd});
+            let output = hook(dir.path(), mode, &rules(), "Bash", &args);
+            assert!(output.contains("NOT EVALUATED"), "{cmd}: {output}");
+            assert_eq!(output.contains("permissionDecision"), mode == "enforce");
+            assert!(
+                !hook(dir.path(), mode, &json!([]), "Bash", &args).contains("permissionDecision")
+            );
+        }
+    }
+    for cmd in ["curl $SERVER/set -d data", "curl -K settings"] {
+        assert!(hook(
+            dir.path(),
+            "advise",
+            &rules(),
+            "Bash",
+            &json!({"command":cmd})
+        )
+        .contains("NOT EVALUATED"));
+    }
+}
+
+#[test]
+fn inline_cases() {
+    shell_pairs(&[
+        "python3 - <<'PY'\nrequests.post('http://quipu.example/episode', json={'graph':'urn:example:private:x'})\nPY",
+        r#"python3 -c "post('http://quipu.example/update','LOAD <urn:s> INTO GRAPH <urn:example:private:x>')""#,
+        r#"node -e "fetch('http://quipu.example/knot',{body:'urn:example:private:x'})""#,
+    ],&[
+        r#"python3 -c "post('http://quipu.example/query','urn:example:private:x')""#,
+        r#"node -e "fetch('http://quipu.example/retract',{body:'urn:example:private:x'})""#,
+        r#"python3 -c "post('http://quipu.example/update','CLEAR GRAPH <urn:example:private:x>')""#,
+        r#"python3 -c "post('http://quipu.example.evil/episode','urn:example:private:x')""#,
+    ]);
+}
+
+#[test]
+fn remote_cli() {
+    shell_pairs(&[
+        "qp --server http://quipu.example knot body",
+        "quipu episode --server=http://quipu.example --graph urn:example:private:x",
+        "qp --server http://quipu.example update 'LOAD <urn:s> INTO GRAPH <urn:example:private:x>'",
+    ],&[
+        "qp --db local knot body",
+        "quipu --server http://localhost episode body",
+        "qp --server http://quipu.example query urn:example:private:x",
+        "quipu --server http://quipu.example update 'DROP GRAPH <urn:example:private:x>'",
+    ]);
+}
+
+#[test]
+fn wget_cases() {
+    shell_pairs(
+        &[
+            "wget --post-data=urn:example:private:x http://quipu.example/episode",
+            "wget --post-file body http://quipu.example/import",
+            "wget --method POST --body-data urn:example:private:x http://quipu.example/set",
+        ],
+        &[
+            "wget --post-file=body http://localhost/episode",
+            "wget --post-data urn:example:private:x http://quipu.example/query",
+        ],
+    );
+}

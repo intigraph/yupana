@@ -40,209 +40,188 @@ fn basename(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or_default()
 }
 
+use crate::hook::pre_bash::combine_advisories as combine;
+mod http;
+
 pub(super) fn evaluate(command: &str, root: &Path, rules: &[PrivatePolicy], mode: Mode) -> Outcome {
     if mode == Mode::Off || rules.is_empty() {
         return Outcome::Allow;
     }
     let parsed = crate::shell_command::parse(command);
     let mut files = Files { root, count: 0 };
-    let mut result = if parsed.incomplete {
-        super::unknown("incomplete shell syntax")
-    } else {
-        Outcome::Allow
-    };
+    let mut result = Outcome::Allow;
     for cmd in &parsed.commands {
         let Some((program, args)) = cmd.words.split_first() else {
             continue;
         };
         let program = basename(program);
-        let outcome = if program == "curl" {
-            curl(cmd, args, rules, mode, &mut files)
-        } else {
-            let script = if matches!(program, "python" | "python3" | "uv") {
-                args.iter()
-                    .position(|a| !a.starts_with('-') && a != "run")
-                    .map(|i| (basename(&args[i]), &args[i + 1..]))
-            } else {
-                Some((program, args))
-            };
-            let Some((name, args)) = script else { continue };
-            if !matches!(name, "ingest-episode.py" | "graph-extract")
-                || args.iter().any(|a| a == "--db" || a.starts_with("--db="))
-            {
-                continue;
-            }
-            let args = match args.split_first() {
-                Some((script, rest))
-                    if name == "graph-extract" && basename(script) == "ingest-episode.py" =>
-                {
-                    rest
-                }
-                _ => args,
-            };
-            let origin = args.iter().enumerate().find_map(|(i, arg)| {
-                let (flag, attached) = arg
-                    .split_once('=')
-                    .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
-                if !matches!(flag, "--server" | "--url" | "--endpoint") {
-                    return None;
-                }
-                let value = attached.or_else(|| args.get(i + 1).map(String::as_str))?;
-                Url::parse(value)
-                    .ok()
-                    .map(|url| url.origin().ascii_serialization())
-            });
-            if origin
-                .as_ref()
-                .is_some_and(|o| !rules.iter().any(|r| r.origins.contains(o)))
-            {
-                continue;
-            }
-            let body = ingest(args, cmd, &mut files);
-            super::evaluate(
-                rules,
-                mode,
-                origin.as_deref(),
-                "ingest",
-                body.as_deref().map_err(|e| *e),
-            )
+        let outcome = match program {
+            "curl" | "wget" => http::check(cmd, args, program == "wget", rules, mode, &mut files),
+            "python" | "python3" | "node" => match inline_source(program, args, cmd) {
+                Some(text) => inline(text, rules, mode),
+                None => client(program, args, cmd, rules, mode, &mut files),
+            },
+            _ => client(program, args, cmd, rules, mode, &mut files),
         };
-        result = crate::hook::pre_bash::combine_advisories(result, outcome);
+        result = combine(result, outcome);
     }
     result
 }
 
-fn ingest(args: &[String], cmd: &Command, files: &mut Files<'_>) -> Payload {
-    let mut body = cmd.heredoc.clone().unwrap_or_default();
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        if matches!(
-            arg.as_str(),
-            "--graph" | "--server" | "--endpoint" | "--url"
-        ) {
-            body.push_str(args.next().ok_or("missing option value")?);
-        } else if arg == "-" {
-            if cmd.heredoc.is_none() {
-                return Err("unreadable stdin");
-            }
-        } else if let Some(file) = arg.strip_prefix("--file=") {
-            body.push_str(&files.read(file)?);
-        } else if arg.starts_with('-') || arg.starts_with('{') || arg.starts_with("urn:") {
-            body.push_str(arg);
-        } else {
-            body.push_str(&files.read(arg)?);
+fn inline_source<'a>(program: &str, args: &'a [String], cmd: &'a Command) -> Option<&'a str> {
+    let flag = if program == "node" { "-e" } else { "-c" };
+    if let Some(pair) = args.windows(2).find(|pair| pair[0] == flag) {
+        return Some(&pair[1]);
+    }
+    if program != "node" && args.iter().all(|arg| arg.starts_with('-')) {
+        return cmd.heredoc.as_deref();
+    }
+    None
+}
+
+// Inline programs are evidence only. Do not run an interpreter or resolve variables.
+fn inline(text: &str, rules: &[PrivatePolicy], mode: Mode) -> Outcome {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static URL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s'"\x60)]+"#).unwrap());
+    static PATH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"/[a-zA-Z_]+(?:/[a-zA-Z_]+)*").unwrap());
+    static REMOVE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(clear|drop|delete)\b").unwrap());
+    static WRITE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(insert|load|add|copy|move)\b").unwrap());
+    let mut result = Outcome::Allow;
+    for m in URL.find_iter(text) {
+        let Ok(url) = Url::parse(m.as_str()) else {
+            continue;
+        };
+        let origin = url.origin().ascii_serialization();
+        if !rules.iter().any(|r| r.origins.contains(&origin)) {
+            continue;
         }
-        body.push('\n');
+        let mut routes = PATH
+            .find_iter(text)
+            .filter_map(|p| super::route(p.as_str()));
+        if routes.any(|op| op != "update" || !REMOVE.is_match(text) || WRITE.is_match(text)) {
+            result = combine(
+                result,
+                super::evaluate(rules, mode, Some(&origin), "inline", Ok(text)),
+            );
+        }
     }
-    Ok(body)
+    result
 }
 
-fn target(arg: &str) -> Option<Url> {
-    let url = if arg.contains("://") {
-        Url::parse(arg)
-    } else {
-        Url::parse(&format!("http://{arg}"))
-    }
-    .ok()?;
-    let path = url.path().trim_end_matches('/').rsplit('/').next()?;
-    matches!(
-        path,
-        "episode" | "knot" | "update" | "import" | "ingest" | "set" | "events"
-    )
-    .then_some(url)
-}
-
-fn curl(
-    cmd: &Command,
+fn client(
+    program: &str,
     args: &[String],
+    cmd: &Command,
     rules: &[PrivatePolicy],
     mode: Mode,
     files: &mut Files<'_>,
 ) -> Outcome {
-    let mut targets = Vec::new();
-    let mut data = Vec::new();
-    let mut args = args.iter().map(String::as_str);
-    while let Some(arg) = args.next() {
-        let (flag, value) = arg
-            .split_once('=')
-            .filter(|_| arg.starts_with("--"))
-            .map_or((arg, None), |(k, v)| (k, Some(v)));
-        match flag {
-            "-d" | "--data" | "--data-binary" | "--data-ascii" | "--data-raw"
-            | "--data-urlencode" | "--json" | "-T" | "--upload-file" => {
-                data.push((flag, value.or_else(|| args.next()).unwrap_or("")));
-            }
-            "-H" | "--header" | "-o" | "--output" | "-X" | "--request" | "-u" | "--user" | "-A"
-            | "--user-agent" => {
-                if value.is_none() {
-                    args.next();
-                }
-            }
-            "--url" => targets.extend(value.or_else(|| args.next()).and_then(target)),
-            _ if arg.starts_with("-d") => data.push(("-d", &arg[2..])),
-            _ if !arg.starts_with('-') => targets.extend(target(arg)),
-            _ => {}
-        }
-    }
-    targets.retain(|url| {
-        rules
-            .iter()
-            .any(|r| r.origins.contains(&url.origin().ascii_serialization()))
-    });
-    if targets.is_empty() {
+    let (name, args) = if matches!(program, "python" | "python3" | "uv") {
+        let Some(i) = args.iter().position(|a| !a.starts_with('-') && a != "run") else {
+            return Outcome::Allow;
+        };
+        (basename(&args[i]), &args[i + 1..])
+    } else {
+        (program, args)
+    };
+    let cli = matches!(name, "quipu" | "qp");
+    if (!cli && !matches!(name, "ingest-episode.py" | "graph-extract"))
+        || args.iter().any(|a| a == "--db" || a.starts_with("--db="))
+    {
         return Outcome::Allow;
     }
-    let body = posted(&data, cmd, files);
-    let mut result = Outcome::Allow;
-    for url in targets {
-        let origin = url.origin().ascii_serialization();
-        let op = url
-            .path()
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or_default();
-        let destination = url
-            .query_pairs()
-            .filter(|(k, _)| matches!(k.as_ref(), "graph" | "using-graph-uri" | "destination"))
-            .map(|(_, v)| v.into_owned())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let decorated;
-        let payload = match &body {
-            Err(reason) => Err(*reason),
-            Ok(text) if destination.is_empty() => Ok(text.as_str()),
-            Ok(text) => {
-                decorated = if op == "update" {
-                    serde_json::json!({"update":text,"destination":destination}).to_string()
-                } else {
-                    format!("{destination} {text}")
-                };
-                Ok(decorated.as_str())
+    let mut words = args.iter();
+    let mut origin = None;
+    let mut operands = Vec::new();
+    while let Some(word) = words.next() {
+        let (key, attached) = word
+            .split_once('=')
+            .map_or((word.as_str(), None), |(k, v)| (k, Some(v)));
+        if matches!(key, "--server" | "--endpoint" | "--url") {
+            let Some(value) = attached.or_else(|| words.next().map(String::as_str)) else {
+                return super::unknown("missing destination");
+            };
+            let Ok(url) = Url::parse(value) else {
+                return super::unknown("unresolved destination");
+            };
+            let target = url.origin().ascii_serialization();
+            if target.contains(['$', '\x60']) {
+                return super::unknown("unresolved destination");
             }
-        };
-        let outcome = super::evaluate(rules, mode, Some(&origin), op, payload);
-        result = crate::hook::pre_bash::combine_advisories(result, outcome);
-    }
-    result
-}
-
-fn posted(data: &[(&str, &str)], cmd: &Command, files: &mut Files<'_>) -> Payload {
-    if data.is_empty() {
-        return Ok(cmd.heredoc.clone().unwrap_or_default());
-    }
-    let mut body = String::new();
-    for &(flag, value) in data {
-        let file = match flag {
-            "--data-raw" => None,
-            "-T" | "--upload-file" => Some(value),
-            _ => value.strip_prefix('@'),
-        };
-        match file {
-            Some("-") => body.push_str(cmd.heredoc.as_deref().ok_or("unreadable stdin")?),
-            Some(path) => body.push_str(&files.read(path)?),
-            None => body.push_str(value),
+            if !rules.iter().any(|r| r.origins.contains(&target)) {
+                return Outcome::Allow;
+            }
+            origin = Some(target);
+        } else {
+            operands.push(word.as_str())
         }
     }
-    Ok(body)
+    let mut args = operands.as_slice();
+    let op = if cli {
+        if origin.is_none() {
+            return Outcome::Allow;
+        }
+        let Some(index) = args.iter().position(|a| !a.starts_with('-')) else {
+            return Outcome::Allow;
+        };
+        let Some(op) = super::operation(args[index]) else {
+            return Outcome::Allow;
+        };
+        args = &args[index + 1..];
+        op
+    } else {
+        if name == "graph-extract"
+            && args
+                .first()
+                .is_some_and(|a| basename(a) == "ingest-episode.py")
+        {
+            args = &args[1..]
+        }
+        "ingest"
+    };
+    let body = if args
+        .iter()
+        .any(|arg| cmd.dynamic_words.iter().any(|word| word == arg))
+    {
+        Err("unresolved payload")
+    } else {
+        ingest(args, cmd, files, cli, op)
+    };
+    super::evaluate(
+        rules,
+        mode,
+        origin.as_deref(),
+        op,
+        body.as_deref().map_err(|e| *e),
+    )
+}
+
+fn ingest(args: &[&str], cmd: &Command, files: &mut Files<'_>, cli: bool, op: &str) -> Payload {
+    let mut parts = Vec::new();
+    let mut args = args.iter().copied();
+    while let Some(arg) = args.next() {
+        let value = match arg {
+            "-" => cmd.heredoc.clone().ok_or("unreadable stdin")?,
+            "--file" | "-f" => files.read(args.next().ok_or("missing file")?)?,
+            "--graph" | "--update" | "--sparql" | "--data" | "-g" => {
+                args.next().ok_or("missing option value")?.to_owned()
+            }
+            _ if arg.starts_with("--file=") => files.read(&arg[7..])?,
+            _ if arg.starts_with('-') || arg.starts_with('{') || arg.starts_with("urn:") => {
+                arg.to_owned()
+            }
+            _ if cli && (op == "update" || !files.root.join(arg).is_file()) => arg.to_owned(),
+            _ => files.read(arg)?,
+        };
+        parts.push(value);
+    }
+    if parts.is_empty() {
+        return Ok(cmd.heredoc.clone().unwrap_or_default());
+    }
+    Ok(parts.join("\n"))
 }

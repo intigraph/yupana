@@ -13,12 +13,14 @@ fn unknown(reason: &str) -> Outcome {
     ))
 }
 
-fn operation(name: &str) -> Option<&str> {
-    let tool = name.rsplit("__").next()?;
-    let op = tool
-        .strip_prefix("quipu_")
+fn suffix(name: &str) -> &str {
+    let tool = name.rsplit("__").next().unwrap_or_default();
+    tool.strip_prefix("quipu_")
         .or_else(|| tool.strip_prefix("knowledge_"))
-        .unwrap_or(tool);
+        .unwrap_or(tool)
+}
+
+fn operation(op: &str) -> Option<&str> {
     matches!(
         op,
         "episode"
@@ -39,10 +41,31 @@ fn operation(name: &str) -> Option<&str> {
     .then_some(op)
 }
 
+fn route(path: &str) -> Option<String> {
+    let path = path
+        .split(['?', '#'])
+        .next()?
+        .trim_matches('/')
+        .to_ascii_lowercase();
+    let nested = path.replace('/', "_");
+    operation(&nested)
+        .or_else(|| operation(path.rsplit('/').next()?))
+        .map(str::to_owned)
+}
+
 pub(crate) fn check_bash(payload: &str, command: &str) -> Outcome {
-    if !command.contains("curl")
-        && !command.contains("ingest-episode.py")
-        && !command.contains("graph-extract")
+    if ![
+        "curl",
+        "wget",
+        "python",
+        "node",
+        "quipu",
+        "qp",
+        "ingest-episode.py",
+        "graph-extract",
+    ]
+    .iter()
+    .any(|client| command.contains(client))
     {
         return Outcome::Allow;
     }
@@ -61,14 +84,34 @@ fn check_mcp(payload: &str) -> Outcome {
     let Some(tool) = input["tool_name"].as_str().filter(|s| !s.is_empty()) else {
         return unknown("missing tool name");
     };
-    let Some(op) = operation(tool) else {
+    let args = &input["tool_input"];
+    let endpoint;
+    let (op, body) = if suffix(tool) == "tool" {
+        let Some(path) = args["endpoint"].as_str().filter(|s| !s.trim().is_empty()) else {
+            return project(&input, |_, _, _| unknown("missing or invalid endpoint"));
+        };
+        let Some(write) = route(path) else {
+            return Outcome::Allow;
+        };
+        endpoint = write;
+        (endpoint.as_str(), &args["input"])
+    } else if let Some(write) = operation(suffix(tool)) {
+        (write, args)
+    } else {
         return Outcome::Allow;
     };
-    if !input["tool_input"].is_object() {
-        return unknown("unreadable arguments");
-    }
     project(&input, |rules, mode, _| {
-        evaluate(rules, mode, None, op, Ok(&input["tool_input"].to_string()))
+        if !body.is_object() && !body.is_string() {
+            return unknown("unreadable arguments");
+        }
+        let serialized = body.to_string();
+        evaluate(
+            rules,
+            mode,
+            None,
+            op,
+            Ok(body.as_str().unwrap_or(&serialized)),
+        )
     })
 }
 

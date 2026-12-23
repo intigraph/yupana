@@ -782,16 +782,33 @@ the mode. As with status polling, `warn` caps enforcement at advice and `block`
 can enforce under advice. Off always wins. Only a blocking constraint with
 effect `deny` can refuse a call.
 
-The bundle registers `pre-bash` and `pre-mcp` on Claude Code and Codex
-`PreToolUse`. Avoid duplicate manual Bash registrations. OpenCode needs a
-separate plugin adapter and has no coverage from these registrations.
-The MCP matcher covers Quipu and knowledge tools across server aliases.
-The guard assumes matching write tools and ingest scripts use a protected
-service when no explicit server is visible. Read and retract tools pass.
+The bundle registers `pre-mcp` on Claude Code and Codex for Quipu and
+knowledge tools across server aliases. OpenCode needs a separate adapter.
+The generic `quipu_tool` gateway uses the endpoint path and nested `input`.
+A missing or invalid endpoint reports **NOT EVALUATED**. The guard assumes
+matching write tools and ingest scripts use a protected service when no
+explicit server is visible. Read and retract tools pass.
 
-Bash evaluation pairs literal curl destinations with their own data arguments,
-including heredocs and posted files, and checks inputs to `ingest-episode.py`
-and `graph-extract`. It reads up to eight regular files per invocation, each
+Bash coverage comes from the deployment's existing `yupana hook pre-bash`
+call. Keep that call and its environment, including any host-granted
+`YUPANA_LANDING_OVERRIDE`. If there is no Bash guard, register one
+`PreToolUse` command matching `Bash` that runs `yupana hook pre-bash`,
+passes the event JSON on stdin and forwards stdout to the harness.
+The bundle leaves this registration to the host to avoid double evaluation.
+
+Bash evaluation pairs each curl or wget destination with its own data,
+including clustered curl options, forms, heredocs and posted files.
+It checks `ingest-episode.py`, `graph-extract` and remote `quipu` or `qp`
+writes with `--server`. Local `--db` commands pass. For Python heredocs,
+`python3 -c` and `node -e`, the guard uses a text test for a protected
+origin, write path and private name in the same program. It can associate
+unrelated literals or miss computed values. Removal-only update text passes.
+
+Unresolved destinations and curl configuration files report **NOT EVALUATED**.
+A variable in a header or payload for a known unrelated host stays quiet.
+A variable payload or missing body on an explicit posting method at a
+protected write path counts as unreadable.
+The guard reads up to eight regular files per invocation, each
 up to 1 MiB plus one overflow byte, relative to the hook working directory.
 A protected write with unreadable data reports **NOT EVALUATED** and follows
 the policy's response. This prevents a missing or oversized file from silently

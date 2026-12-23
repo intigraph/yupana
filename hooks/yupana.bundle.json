@@ -96,16 +96,6 @@
     "claude",
     "codex"
    ]
-  },
-  {
-   "event": "PreToolUse",
-   "matcher": "Bash",
-   "command": "out=$(YUPANA_PROJECTION_HTTP_TIMEOUT_SECS=5 YUPANA_PROJECTION_TOTAL_BUDGET_SECS=20 yupana hook pre-bash) || exit 0; printf %s \"$out\"",
-   "timeout": 30,
-   "harnesses": [
-    "claude",
-    "codex"
-   ]
   }
  ]
 }
