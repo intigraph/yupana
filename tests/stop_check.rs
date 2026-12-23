@@ -496,8 +496,14 @@ fn the_check_changes_nothing_in_the_repository() {
     let world = World::report();
     let repo = world.repo("r");
     world.bash(&repo, "echo x >> tracked.txt && echo y > new.txt");
-    // A touched but unchanged file makes an ordinary status rewrite the index.
-    fs::write(repo.join(".gitignore"), "ignored/\n").unwrap();
+    // An unchanged file with a new time makes an ordinary status rewrite the
+    // index. Not a time in this second: git leaves those entries alone.
+    let same = fs::File::options()
+        .write(true)
+        .open(repo.join(".gitignore"))
+        .unwrap();
+    same.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
     let snapshot = || {
         let read = |name: &str| fs::read(repo.join(name)).unwrap();
         (
