@@ -53,14 +53,18 @@ After the release assets are published, the **Notify signed apt repository**
 job sends a `release-published` repository dispatch to `scbrown/apt`, whose
 publisher then repackages the release. The job needs the repository secret
 `APT_DISPATCH_TOKEN`: a fine-grained token restricted to `scbrown/apt` with
-Contents write access. A person must set it. The job fails when the secret is
-missing, when the request cannot be sent, or when GitHub answers anything other
-than 204. That failure is deliberate, because no scheduled run on the apt side
-would pick up a missed release. Unlike the Homebrew tap, apt has no hourly
-reconciliation.
+Contents write access. A person must set it.
 
-Correct the credential or network problem, then rerun that job alone. It
-rebuilds nothing:
+When the secret is missing, the job prints a warning, skips the dispatch and
+succeeds. The apt publisher also polls for new releases on a schedule, so the
+release still reaches the index, only later. GitHub can delay scheduled runs by
+hours; to publish sooner, start the publisher by hand from its Actions page.
+
+When the secret is set, the job fails if the request cannot be sent or if GitHub
+answers anything other than 204, so a broken credential stays visible.
+
+After setting the token or correcting the credential or network problem, rerun
+that job alone. It rebuilds nothing:
 
 ```sh
 gh run rerun <release-run-id> --job <notify-apt job id>
