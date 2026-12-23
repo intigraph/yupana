@@ -3049,6 +3049,46 @@ isolation, bounded child execution and fresh result receipts need a separate
 reviewed adapter before any command can run. No map is enrolled by this source
 change, and no enforcement mode changes. Local advice supplements complete
 hosted CI and independent review; it does not establish reduced CI failures.</p>
+<div style="break-before: page; page-break-before: always;"></div><h1 id="advice-for-harness-hook-authors"><a class="header" href="#advice-for-harness-hook-authors">Advice for harness hook authors</a></h1>
+<p>A governed Yupana policy is data in the graph. One published policy reaches
+every role and host using that projection. Start by choosing an existing
+family that observes the event you care about. Use its selector to name the
+evidence, its predicate to state what should match, and a <code>warn</code> effect to
+advise. Write matching and nonmatching cases. For text rules, run them with
+<a href="reference/cli.html#yupana-rule-test"><code>yupana rule-test</code></a> against a test projection.</p>
+<h2 id="enable-the-advice"><a class="header" href="#enable-the-advice">Enable the advice</a></h2>
+<p>Install a build with the <code>quipu</code> feature and configure the
+<a href="reference/policy-guard.html">pre-edit and pre-bash guards</a>. Import
+<a href="reference/hook-authoring.ttl">the Turtle declaration</a> through your governed graph
+workflow with the parser base IRI set to <code>ONTOLOGY_NAMESPACE</code> from
+<code>src/project_queries.rs</code>, including its trailing slash. This resolves the
+relative prefix to the same namespace the projection queries.</p>
+<p>The node is <code>a:policy_hook-authoring</code>. Nothing fires until the declaration
+reaches the projection. Edit <code>a:retryAdvice</code> to change the message or omit
+it for the built-in wording. The <code>warn</code> effect advises in both <code>advise</code> and
+<code>enforce</code> modes. The agent can proceed. Other policies retain their own
+decisions. Mode <code>off</code> disables this advice. Session markers suppress repeats
+per file when a session ID and writable marker directory are available.</p>
+<h2 id="coverage"><a class="header" href="#coverage">Coverage</a></h2>
+<p>Edit, MultiEdit, Write and reconstructed Codex patches compare the proposed
+file with the current file. The guard compares parsed <code>hooks</code> entries in
+Claude settings (including local settings), Codex <code>hooks.json</code> and
+<code>config.toml</code>, and equivalent Gemini, Cursor and GitHub hook configs.
+Removing entries, reformatting JSON or changing only permissions or
+environment variables is silent. Unreadable, oversized (over 1 MiB on disk)
+or unparseable settings are skipped.</p>
+<p>Script writes in harness hook directories such as <code>.claude/hooks/</code> qualify.
+Elsewhere under <code>hooks/</code>, scripts need a recognizable event name such as
+<code>pre-tool-use.sh</code>. Arbitrarily named scripts outside harness directories,
+Git hooks, and ordinary application hooks are out of scope.</p>
+<p>Bash analysis recognizes literal destinations in output redirects, heredocs,
+<code>tee</code>, two-operand <code>cp</code> and <code>mv</code>, and simple <code>sed -i</code> substitutions.
+A script destination alone can prompt advice when the output is unknown.
+Settings require reconstructable content. Dynamic paths, shell wrappers,
+directory changes, complex pipelines, generated settings, and other programs
+that write files can escape detection. Commands are never executed.</p>
+<p>Run <code>just test --features quipu --lib hook_authoring</code> to exercise this
+family. It needs both file states, beyond what a text-rule sample supplies.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="outbound-approval-guard"><a class="header" href="#outbound-approval-guard">Outbound approval guard</a></h1>
 <p>The outbound adapter refuses a selected human-facing send unless a protected
 producer supplies fresh, signed direct-user approval and a domain content-gate
