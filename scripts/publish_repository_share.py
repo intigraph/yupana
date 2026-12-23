@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 
+from release_forge import releases
 from repository_identity import repository_identity
 from repository_share_diagnostics import report_failure
 MEMBERS = {"export.nt", "export.ttl", "payload.nq", "manifest.json", "manifest.ttl", "shapes.ttl", "queries.ttl"}
@@ -97,6 +98,7 @@ def publish(tag, revision, output):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("invalid release revision")
     repository = repository_identity()
+    forge = releases(repository)
     source = Path(__file__).resolve().parents[1]
     if (
         command(["git", "-C", source, "rev-parse", "HEAD"]).strip() != revision
@@ -152,8 +154,7 @@ def publish(tag, revision, output):
         names = sorted(p.name for p in prepared.iterdir())
         if held():
             raise ValueError("publication held after preparation")
-        available = json.loads(command(["gh", "release", "view", tag, "--repo", repository, "--json", "assets"]))
-        present = {a["name"] for a in available["assets"]} & set(names)
+        present = forge.asset_names(command(forge.view_assets(tag))) & set(names)
         if present and present != set(names):
             raise ValueError("partial publication; explicit reconciliation required")
         # Retain before the one-way upload. No --clobber and no automatic retry
@@ -162,22 +163,10 @@ def publish(tag, revision, output):
         if not present:
             if held():
                 raise ValueError("publication held immediately before upload")
-            command(["gh", "release", "upload", tag, "--repo", repository, *(output / name for name in names)])
+            command(forge.upload(tag, [output / name for name in names]))
         downloaded = private / "downloaded"
         downloaded.mkdir()
-        command(
-            [
-                "gh",
-                "release",
-                "download",
-                tag,
-                "--repo",
-                repository,
-                "--dir",
-                downloaded,
-                *(arg for name in names for arg in ("--pattern", name)),
-            ]
-        )
+        command(forge.download(tag, downloaded, names))
         for name in names:
             if (downloaded / name).read_bytes() != (output / name).read_bytes():
                 raise ValueError("existing or newly published asset differs; never overwrite")
