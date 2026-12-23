@@ -163,6 +163,12 @@ never violations. See
 }
 ```
 
+## Uncommitted work at a stop (`stop`)
+
+`yupana hook stop` (`Stop`) records which repositories the session touched
+still hold uncommitted or unpushed work. It is off by default and never holds a
+stop. See [Stop Check](../reference/stop-check.md).
+
 ## Performance note
 
 By default the hooks build the call graph transiently on each invocation. With

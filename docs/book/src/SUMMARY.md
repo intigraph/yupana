@@ -31,6 +31,7 @@
 - [Resident Daemon](reference/daemon.md)
 - [Read-time Entity Legend](reference/read-legend.md)
 - [Pre-Edit Policy Guard](reference/policy-guard.md)
+- [Stop Check](reference/stop-check.md)
 - [Advice for harness hook authors](reference/hook-authoring.md)
 - [Outbound approval guard](reference/outbound-guard.md)
   - [Replay: measuring a rule](reference/replay.md)

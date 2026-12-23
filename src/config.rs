@@ -50,6 +50,8 @@ pub struct YupanaConfig {
     pub metrics: crate::audit::MetricsConfig,
     /// The post-edit docs-history advisory (advise only; off by default).
     pub docs_history: crate::docs_history::DocsHistoryConfig,
+    /// The stop check for uncommitted and unpushed work (off by default).
+    pub stop_check: crate::stop_check::StopCheckConfig,
 }
 
 impl Default for YupanaConfig {
@@ -69,6 +71,7 @@ impl Default for YupanaConfig {
             policy: crate::policy::PolicyConfig::default(),
             metrics: crate::audit::MetricsConfig::default(),
             docs_history: crate::docs_history::DocsHistoryConfig::default(),
+            stop_check: crate::stop_check::StopCheckConfig::default(),
         }
     }
 }

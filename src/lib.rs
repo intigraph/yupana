@@ -207,6 +207,8 @@ pub mod sparql_steps;
 /// a build that cannot ingest a board does not advertise the tier.
 #[cfg(feature = "game-state")]
 pub mod state;
+/// Report touched repositories with uncommitted or unpushed work at a stop.
+pub mod stop_check;
 #[cfg(all(test, feature = "quipu"))]
 mod test_stub;
 pub mod textrule_message;

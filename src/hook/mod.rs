@@ -64,6 +64,7 @@ mod reread;
 mod scope_notice;
 #[cfg(feature = "quipu")]
 mod session_start;
+mod stop;
 
 #[cfg(feature = "quipu")]
 pub use disk_record::run_disk_record;
@@ -77,6 +78,7 @@ pub use pre_edit::{run_pre_edit, Outcome};
 pub use read_pipeline::run_post_read_pipeline;
 #[cfg(feature = "quipu")]
 pub use session_start::run_session_start;
+pub use stop::run_stop;
 // The resident-graph measurement path (FR-31): the daemon measures an edit against
 // its resident graph via `measure_with_graph`, returning the same `Sizing` the
 // transient path does. Crate-visible so `crate::daemon` can call it.
