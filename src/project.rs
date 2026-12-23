@@ -207,6 +207,7 @@ pub struct ProjectionRegistry {
     pub(crate) memory_policies: Vec<crate::project_memory::MemoryPolicy>,
     pub(crate) hold_policies: Vec<crate::project_hold::HoldPolicy>,
     pub(crate) poll_policies: Vec<crate::project_poll::PollPolicy>,
+    pub(crate) hook_advice: Vec<crate::project_hook_authoring::HookAdvice>,
     pub(crate) trajectory_policies: Option<Vec<crate::project_trajectory::TrajectoryPolicy>>,
     pub(crate) admission_policies: Option<Vec<crate::project_admission::ProjectedAdmission>>,
     /// Last-known governed LANDING policies — which repositories declare who
@@ -277,6 +278,7 @@ impl ProjectionRegistry {
             memory_policies: Vec::new(),
             hold_policies: Vec::new(),
             poll_policies: Vec::new(),
+            hook_advice: Vec::new(),
             trajectory_policies: None,
             admission_policies: None,
             landing_policies: None,
@@ -342,7 +344,12 @@ impl ProjectionRegistry {
                 self.policies = policies;
                 self.text_rules = text_rules;
                 self.tripwires = tripwires;
-                (self.memory_policies, self.hold_policies, self.poll_policies) = command_policies;
+                (
+                    self.memory_policies,
+                    self.hold_policies,
+                    self.poll_policies,
+                    self.hook_advice,
+                ) = command_policies;
                 self.landing_policies = Some(landing_policies);
                 self.trajectory_policies = Some(trajectory_policies);
                 self.admission_policies = Some(admission_policies);
