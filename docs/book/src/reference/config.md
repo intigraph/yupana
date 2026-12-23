@@ -280,3 +280,20 @@ exclude = ["docs/runbooks/**", "**/runbooks/**"]
 - **Metrics.** Each judged edit writes one `docs_history` record with `result`
   (`history`, `current`, or the failure word), `score` and `ms`. The record
   includes `path` only when `[yupana.metrics] record_paths` allows it.
+
+## Stop check (`[yupana.stop_check]`)
+
+Reports the repositories a session touched that still hold uncommitted or
+unpushed work when it stops. Off by default. See
+[Stop Check](stop-check.md) for the verdicts and the results.
+
+```toml
+[yupana.stop_check]
+mode = "off"               # off | report; any other value acts as report
+repo_timeout_ms = 2000     # all git reads of one repository
+total_timeout_ms = 5000    # the whole check; at most 8000
+
+[[yupana.stop_check.exempt]]
+glob = "notes/**"          # repo-relative
+reason = "local notes, never committed"
+```

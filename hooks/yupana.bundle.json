@@ -100,6 +100,21 @@
     "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"pre_mcp_invoked.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
     "max_age_seconds": 900
    }
+  },
+  {
+   "event": "Stop",
+   "command": "out=$(yupana hook stop) || exit 0; printf %s \"$out\"",
+   "timeout": 10,
+   "harnesses": [
+    "claude",
+    "codex",
+    "opencode",
+    "agy"
+   ],
+   "evidence": {
+    "command": "python3 -c 'import os,sys\nfrom pathlib import Path\np = os.environ.get(\"YUPANA_METRICS_PATH\")\nif p is None:\n state = os.environ.get(\"XDG_STATE_HOME\")\n home = os.environ.get(\"HOME\")\n if state is None and home is None: sys.exit(1)\n p = str(Path(state if state is not None else str(Path(home)/\".local/state\"))/\"yupana/metrics.jsonl\")\ntry:\n with open(Path(p).with_suffix(\".last\")/\"stop_invoked.ts\", \"rb\") as f: raw=f.read(32)\n if not raw.strip().isdigit() or len(raw) >= 32: sys.exit(1)\n ts=int(raw)\n if ts <= 0: sys.exit(1)\nexcept (OSError,ValueError): sys.exit(1)\nprint(ts)\n'",
+    "max_age_seconds": 900
+   }
   }
  ]
 }

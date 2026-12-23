@@ -37,6 +37,7 @@ pub fn run_post_edit(tenant: Option<&str>) -> anyhow::Result<()> {
     let mut buf = String::new();
     std::io::stdin().lock().read_to_string(&mut buf).ok();
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    crate::stop_check::touch::note(&buf, &root, None);
 
     // Two independent things happen here, and they are kept independent on
     // purpose. The blast-radius advisory bails early on anything it cannot

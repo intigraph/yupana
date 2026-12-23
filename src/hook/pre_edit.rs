@@ -47,6 +47,7 @@ pub fn run_pre_edit(tenant: Option<&str>, config_override: Option<&Path>) -> any
     let mut buf = String::new();
     std::io::stdin().lock().read_to_string(&mut buf).ok();
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    crate::stop_check::touch::note(&buf, &root, config_override);
 
     match guard_payload(&buf, &root, tenant, config_override) {
         Outcome::Allow => {}

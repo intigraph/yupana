@@ -75,6 +75,7 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
         let root = input
             .as_ref()
             .map_or_else(|| cwd.clone(), |input| input.root(&cwd));
+        crate::stop_check::touch::note(&buf, &cwd, None);
         for action in action::resolve_records_at(&cmd, &root) {
             record(
                 &action,

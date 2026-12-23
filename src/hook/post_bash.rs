@@ -47,6 +47,8 @@ pub fn run_post_bash() -> anyhow::Result<()> {
     // A read failure is not worth surfacing: the command has already run, and
     // this hook must never be able to affect it.
     std::io::stdin().lock().read_to_string(&mut buf).ok();
+    let root = std::env::current_dir().unwrap_or_default();
+    crate::stop_check::touch::note(&buf, &root, None);
     // Scope the plate read to THIS session before building the record. An
     // outcome inherits its item the same way the action does — through
     // `metrics::emit`'s UNSCOPED fallback — so leaving it unclaimed here

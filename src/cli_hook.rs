@@ -31,6 +31,9 @@ pub(crate) enum HookEvent {
     /// rules — so it reaches the agent BEFORE its first edit, not at the
     /// first denial (quipu feature; silent without it).
     SessionStart,
+    /// `Stop`: report the repositories this session touched that still hold
+    /// uncommitted or unpushed work. Off by default; never holds a stop.
+    Stop,
     /// Internal: the detached writer `pre-bash` hands its one-command-late disk
     /// delta to, so the quipu `/update` runs off the hook path (aegis-u4f).
     #[value(hide = true)]
@@ -82,6 +85,7 @@ pub(crate) fn run(
         #[cfg(not(feature = "quipu"))]
         HookEvent::DiskRecord => Ok(()),
         HookEvent::PreEdit => crate::hook::run_pre_edit(tenant, config),
+        HookEvent::Stop => crate::hook::run_stop(config),
         #[cfg(feature = "quipu")]
         HookEvent::SessionStart => crate::hook::run_session_start(config),
         // Without the projection there is no briefing to print; stay silent

@@ -23,6 +23,7 @@ Everything under **Reference** in the book's sidebar: the
 [CLI](reference/cli.md), [configuration](reference/config.md),
 [MCP tools](reference/mcp-tools.md), the [resident daemon](reference/daemon.md),
 the [pre-edit policy guard](reference/policy-guard.md),
+the [stop check](reference/stop-check.md),
 [golden-path conformance](reference/golden-path.md),
 the [enforcement trace](reference/enforcement-trace.md), and
 [share bundles](reference/share-bundles.md).
