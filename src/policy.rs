@@ -113,7 +113,7 @@ pub struct PolicyConfig {
     /// Observed scope fallback for tenants without an explicit scope. Stage
     /// advice first as scope grows with use. Ambient mode caps enforcement.
     pub work_item_scope: Mode,
-    /// Check resolved actions against declared allow_targets and deny_targets.
+    /// Check resolved actions against declared `allow_targets` and `deny_targets`.
     /// Record only by default. Ambient mode caps enforcement.
     pub action_scope: Mode,
     /// Representation guard for st crew, hook, and deployment configuration.

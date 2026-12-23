@@ -82,10 +82,10 @@ pub(crate) fn run() {
 }
 
 fn project(input: &Value, apply: impl FnOnce(&[PrivatePolicy], Mode, &Path) -> Outcome) -> Outcome {
-    let root = input["cwd"]
-        .as_str()
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let root = input["cwd"].as_str().map_or_else(
+        || std::env::current_dir().unwrap_or_default(),
+        std::path::PathBuf::from,
+    );
     let Ok(config) = crate::config::YupanaConfig::resolve(None, &root) else {
         return unknown("unreadable config");
     };

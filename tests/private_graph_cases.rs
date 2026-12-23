@@ -6,7 +6,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn hook(root: &std::path::Path, mode: &str, rules: Value, tool: &str, args: Value) -> String {
+fn hook(root: &std::path::Path, mode: &str, rules: &Value, tool: &str, args: &Value) -> String {
     std::fs::create_dir_all(root.join(".bobbin")).unwrap();
     std::fs::write(root.join(".bobbin/config.toml"),format!("[yupana.policy]\nprivate_graph_mode='{mode}'\n[yupana.quipu]\nenabled=true\nendpoint='http://127.0.0.1:1'\nprojection_cache_ttl_secs=3600\n[yupana.serve]\nuse_daemon=false\n")).unwrap();
     let cache = json!({
@@ -57,8 +57,8 @@ fn rules() -> Value {
     }])
 }
 
-fn case(root: &std::path::Path, tool: &str, args: Value, deny: bool) {
-    let output = hook(root, "enforce", rules(), tool, args.clone());
+fn case(root: &std::path::Path, tool: &str, args: &Value, deny: bool) {
+    let output = hook(root, "enforce", &rules(), tool, args);
     if deny {
         assert!(
             output.contains(r#""permissionDecision":"deny""#)
@@ -68,7 +68,7 @@ fn case(root: &std::path::Path, tool: &str, args: Value, deny: bool) {
         assert!(!output.contains("NOT EVALUATED"), "{args} => {output}");
         assert!(!output.contains("urn:example:"));
         assert!(
-            !hook(root, "enforce", json!([]), tool, args.clone()).contains("permissionDecision"),
+            !hook(root, "enforce", &json!([]), tool, args).contains("permissionDecision"),
             "{args}"
         );
     } else {
@@ -107,7 +107,7 @@ fn shell_cases() {
         "curl quipu.example/update -d 'DROP GRAPH <urn:example:private:x>'",
         "st file -d @private.json; sd file --graph urn:example:private:x",
     ] {
-        case(root,"Bash",json!({"command":cmd}),false);
+        case(root,"Bash", &json!({"command":cmd}),false);
     }
     for cmd in [
         "python3 /bin/ingest-episode.py private.json",
@@ -119,7 +119,7 @@ fn shell_cases() {
         "echo ok && curl -d@private.json quipu.example/events",
         "curl -d 'INSERT DATA { GRAPH <urn:example:private:x> { <urn:s> <urn:p> 42 } }' quipu.example/update",
     ] {
-        case(root,"Bash",json!({"command":cmd}),true);
+        case(root,"Bash", &json!({"command":cmd}),true);
     }
 }
 #[test]
@@ -128,12 +128,7 @@ fn mcp_cases() {
     let root = dir.path();
     let graph = json!({"graph":"urn:example:private:x"});
     for op in ["search", "ask", "query", "export", "retract"] {
-        case(
-            root,
-            &format!("mcp__other__quipu_{op}"),
-            graph.clone(),
-            false,
-        );
+        case(root, &format!("mcp__other__quipu_{op}"), &graph, false);
     }
     for op in [
         "knot",
@@ -146,22 +141,17 @@ fn mcp_cases() {
         "align_apply",
         "share",
     ] {
-        case(
-            root,
-            &format!("mcp__other__quipu_{op}"),
-            graph.clone(),
-            true,
-        );
+        case(root, &format!("mcp__other__quipu_{op}"), &graph, true);
     }
-    case(root, "mcp__index__knowledge_knot", graph.clone(), true);
-    case(root, "mcp__quipu__episode", graph, true);
+    case(root, "mcp__index__knowledge_knot", &graph, true);
+    case(root, "mcp__quipu__episode", &graph, true);
     for update in [
         "CLEAR GRAPH <urn:example:private:x>; DROP SILENT GRAPH <urn:example:private:y>",
         "DELETE WHERE { GRAPH <urn:example:private:x> { ?s ?p ?o } }",
         "DELETE DATA { GRAPH <urn:example:private:x> { <urn:a> <urn:b> 'INSERT' } }",
         "DELETE { GRAPH <urn:example:private:x> { ?s ?p ?o } } INSERT { GRAPH <urn:public> { ?s ?p ?o } } WHERE { ?s ?p ?o }",
     ] {
-        case(root,"mcp__other__quipu_update",json!({"update":update}),false);
+        case(root,"mcp__other__quipu_update", &json!({"update":update}),false);
     }
     for update in [
         "INSERT DATA { GRAPH <urn:example:private:x> { <urn:s> <urn:p> 1 } }",
@@ -173,7 +163,7 @@ fn mcp_cases() {
         "CLEAR GRAPH <urn:example:private:x> broken",
         "PREFIX ex: <urn:example:private:> INSERT DATA { GRAPH ex:x { <urn:s> <urn:p> 42 } }",
     ] {
-        case(root,"mcp__other__quipu_update",json!({"sparql":update}),true);
+        case(root,"mcp__other__quipu_update", &json!({"sparql":update}),true);
     }
 }
 
@@ -183,8 +173,8 @@ fn modes_and_limits() {
     let root = dir.path();
     let tool = "mcp__other__quipu_episode";
     let graph = json!({"graph":"urn:example:restricted:x"});
-    assert!(hook(root, "off", rules(), tool, graph.clone()).is_empty());
-    let advice = hook(root, "advise", rules(), tool, graph.clone());
+    assert!(hook(root, "off", &rules(), tool, &graph).is_empty());
+    let advice = hook(root, "advise", &rules(), tool, &graph);
     assert!(
         advice.contains("systemMessage")
             && advice.contains("Use local storage")
@@ -192,14 +182,14 @@ fn modes_and_limits() {
     );
     let mut warn = rules();
     warn[0]["tier"] = json!("warn");
-    assert!(hook(root, "enforce", warn, tool, graph.clone()).contains("systemMessage"));
+    assert!(hook(root, "enforce", &warn, tool, &graph).contains("systemMessage"));
     let mut block = rules();
     block[0]["tier"] = json!("block");
-    assert!(hook(root, "off", block.clone(), tool, graph.clone()).is_empty());
-    assert!(hook(root, "advise", block, tool, graph.clone()).contains("permissionDecision"));
-    assert!(hook(root, "advise", json!([]), tool, graph.clone()).is_empty());
-    assert!(hook(root, "enforce", Value::Null, tool, graph).contains("NOT EVALUATED"));
-    assert!(hook(root, "enforce", rules(), tool, Value::Null).contains("NOT EVALUATED"));
+    assert!(hook(root, "off", &block, tool, &graph).is_empty());
+    assert!(hook(root, "advise", &block, tool, &graph).contains("permissionDecision"));
+    assert!(hook(root, "advise", &json!([]), tool, &graph).is_empty());
+    assert!(hook(root, "enforce", &Value::Null, tool, &graph).contains("NOT EVALUATED"));
+    assert!(hook(root, "enforce", &rules(), tool, &Value::Null).contains("NOT EVALUATED"));
     std::fs::write(root.join("large"), vec![0; 1_048_577]).unwrap();
     std::fs::write(root.join("small"), "ok").unwrap();
     for (args, reason) in [
@@ -208,11 +198,11 @@ fn modes_and_limits() {
         ("-d @small ".repeat(9), "8-file"),
     ] {
         let input = json!({"command":format!("curl quipu.example/set {args}")});
-        let without = hook(root, "enforce", json!([]), "Bash", input.clone());
+        let without = hook(root, "enforce", &json!([]), "Bash", &input);
         assert!(!without.contains("permissionDecision"));
-        let advisory = hook(root, "advise", rules(), "Bash", input.clone());
+        let advisory = hook(root, "advise", &rules(), "Bash", &input);
         assert!(advisory.contains("NOT EVALUATED") && !advisory.contains("permissionDecision"));
-        let output = hook(root, "enforce", rules(), "Bash", input);
+        let output = hook(root, "enforce", &rules(), "Bash", &input);
         assert!(
             output.contains("NOT EVALUATED")
                 && output.contains(reason)
