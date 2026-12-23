@@ -629,6 +629,7 @@ fn stub_quipu(serve: usize) -> String {
                 || request.contains("aegis:MemoryHeavyCommand")
                 || request.contains("aegis:HeavyBuildCommand")
                 || request.contains("aegis:StatusPollCommand")
+                || request.contains("aegis:PrivateGraphWrite")
                 || request.contains("aegis:landingPolicy")
                 || request.contains("session-trajectory")
                 || request.contains("landing-admission")
@@ -672,6 +673,7 @@ fn seed_cache(path: &std::path::Path, endpoint: &str, written_at: u64) {
             memory_policies: Vec::new(),
             hold_policies: Vec::new(),
             poll_policies: Vec::new(),
+            private_policies: None,
             hook_advice: Vec::new(),
             trajectory_policies: None,
             admission_policies: None,
@@ -775,16 +777,16 @@ fn no_cache_and_no_quipu_fails_open_rather_than_serving_an_empty_catalogue() {
 fn a_successful_refresh_persists_the_projection_for_the_next_process() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("projection.json");
-    // Twelve requests per refresh: the structural catalogue, the text-rule class
+    // Thirteen requests per refresh: the structural catalogue, the text-rule class
     // closure and its exact-class members (aegis-04g), the
     // the grounded-predicate catalogue, the tripwire catalogue, the
-    // memory-policy, hold, status-poll and hook advice catalogues, LANDING, session
+    // memory-policy, hold, private graph, status-poll and hook advice catalogues, LANDING, session
     // trajectories and admission. (An empty grounded
     // catalogue asks for no grounding set — a further request would hang the
     // refresh here.) This count is an assertion, not a fixture detail: adding
     // a plane without updating it fails these tests, which is how a silently
     // half-projected registry gets caught.
-    let endpoint = stub_quipu(12);
+    let endpoint = stub_quipu(13);
 
     let mut registry = ProjectionRegistry::new(&endpoint);
     assert_eq!(
@@ -798,6 +800,7 @@ fn a_successful_refresh_persists_the_projection_for_the_next_process() {
     // The NEXT process — a separate registry, as the hook really is — finds it.
     let served = crate::projection_cache::load_servable(&cache, &endpoint, 3600, 9_010).unwrap();
     assert_eq!(served.written_at, 9_000);
+    assert_eq!(served.private_policies, Some(vec![]));
     assert_eq!(served.hook_advice[0].id, "urn:hooks");
     assert_eq!(
         served.policies.len(),
@@ -817,8 +820,8 @@ fn an_out_of_band_refresh_always_contacts_quipu_and_advances_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("projection.json");
     seed_cache(&cache, "http://old-endpoint.invalid", 1_000);
-    // Twelve requests per refresh — see the sibling test for the enumeration.
-    let endpoint = stub_quipu(12);
+    // Thirteen requests per refresh — see the sibling test for the enumeration.
+    let endpoint = stub_quipu(13);
 
     let mut registry = ProjectionRegistry::new(&endpoint);
     registry

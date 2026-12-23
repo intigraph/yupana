@@ -66,6 +66,7 @@ tempfile = "3"
 tree-sitter = "0.25"
 tree-sitter-rust = "0.24"
 tree-sitter-bash = "0.25.1"
+spargebra = { version = "0.4", optional = true }
 shell-words = "1.1"
 # StreamingIterator drives tree-sitter 0.25's QueryCursor::matches (used by the
 # structural-rule matcher in src/extract/query.rs — the crate's one .scm consumer).
@@ -153,7 +154,7 @@ langs-extra = [
 # Rust CFG control dependence and bounded interprocedural value flow.
 cpg = []
 # Phase 4: promote committed facts into Quipu, SHACL-validated.
-quipu = ["dep:oxrdf", "dep:oxttl", "dep:oxrdfio", "dep:rudof_lib", "dep:ureq", "dep:ring", "dep:quipu-signing"]
+quipu = ["dep:spargebra", "dep:oxrdf", "dep:oxttl", "dep:oxrdfio", "dep:rudof_lib", "dep:ureq", "dep:ring", "dep:quipu-signing"]
 # FR-35..FR-39: the game-state harness — generic (non-code) fact ingestion, the
 # `graph-pattern` policy plane, the order guard, speculative what-if, and
 # per-(game, faction) tenancy. Unlike the removed `lsp`/`cpg` flags, this one

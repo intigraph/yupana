@@ -284,6 +284,8 @@ fn the_ontology_namespace_allowance_is_still_needed_and_still_bounded() {
         // same governed Policy/Selector/Predicate vocabulary as the catalogue.
         "src/project_trajectory.rs",
         "policies/delegate-line.ttl",
+        // The importable example uses the catalogue's ontology predicates.
+        "docs/book/src/reference/private-graph.ttl",
         "src/project_queries.rs",
         // Bounded text reads and their equivalence fixtures use the same
         // vocabulary as the original whole-catalogue query.

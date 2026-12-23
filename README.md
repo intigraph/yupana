@@ -16,6 +16,9 @@ Usage spool rotations retain dated, compressed archives with SHA-256 manifests.
 Run `yupana metrics-check` to check archive integrity and retention coverage;
 see [enforcement trace](docs/book/src/reference/enforcement-trace.md).
 
+With the `quipu` feature, the [private graph guard](docs/book/src/reference/policy-guard.md#private-graph-writes)
+can advise or deny Bash and MCP writes to protected stores.
+
 ## Why you would want it
 
 - **Check the blast radius before editing:** follow direct callers and transitive impact.

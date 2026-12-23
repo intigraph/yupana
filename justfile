@@ -27,6 +27,11 @@ check:
 build *args="":
     cargo build {{args}}
 
+# Replay the private graph policy against isolated hook processes.
+private-graph-cases:
+    cargo test --features quipu --lib private_graph -- --nocapture
+    cargo test --features quipu --test private_graph_cases
+
 # Run tests
 test *args="":
     cargo test {{args}}

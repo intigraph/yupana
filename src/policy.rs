@@ -80,6 +80,9 @@ pub struct PolicyConfig {
     /// Poll-family override; unset inherits `mode`, set may exceed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poll_mode: Option<Mode>,
+    /// Private graph write override.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_graph_mode: Option<Mode>,
     /// Wall-clock budget for the whole guard, in milliseconds (FR-31). On
     /// expiry the guard abandons its analysis and allows the edit.
     pub deadline_ms: u64,
@@ -107,26 +110,11 @@ pub struct PolicyConfig {
     /// identifiers, wrong arity, unresolved `mod` imports). Opt-in and off by
     /// default; rides inside `deadline_ms` and fails open like every other arm.
     pub verify: bool,
-    /// Enforcement level for the work-item (observed) scope rung — the ladder
-    /// fallback when a tenant has no `[yupana.policy.scopes.*]` entry. The
-    /// rung both influences and constrains: its message always says what the
-    /// right action is, and at `enforce` an out-of-scope edit is denied
-    /// rather than advised. Off by default (opt-in, like `verify`): arming it
-    /// also arms the unknown-scope advisory, and a deployment should choose
-    /// that noise deliberately. Stage `advise` before `enforce` — an observed
-    /// scope grows with use, and an incomplete one hard-denying legitimate
-    /// work is an outage. The ambient `mode` stays a ceiling on top.
+    /// Observed scope fallback for tenants without an explicit scope. Stage
+    /// advice first as scope grows with use. Ambient mode caps enforcement.
     pub work_item_scope: Mode,
-    /// Enforcement level for the ACTION scope — the `allow_targets` /
-    /// `deny_targets` halves of a declared scope, checked against the
-    /// `(class, target)` a shell command resolves to.
-    ///
-    /// Off by default and staged exactly like `work_item_scope`, for a sharper
-    /// reason: `pre-bash` has been RECORD-ONLY since it shipped, and a hook
-    /// that starts refusing because someone set a knob it did not know existed
-    /// is enforcement arriving without its gate. `advise` first, then `enforce`
-    /// once the spool says what it would have refused. The ambient `mode` is a
-    /// ceiling on top, as everywhere else.
+    /// Check resolved actions against declared `allow_targets` and `deny_targets`.
+    /// Record only by default. Ambient mode caps enforcement.
     pub action_scope: Mode,
     /// Representation guard for st crew, hook, and deployment configuration.
     /// Advises by default; promote to enforce only after an adjudicated soak.
@@ -138,6 +126,7 @@ impl Default for PolicyConfig {
         Self {
             mode: Mode::Off,
             poll_mode: None,
+            private_graph_mode: None,
             deadline_ms: 100,
             notify_on_fail_open: true,
             max_hops: DEFAULT_MAX_HOPS,
@@ -153,6 +142,11 @@ impl Default for PolicyConfig {
 }
 
 impl PolicyConfig {
+    /// Private graph writes inherit the ambient mode unless explicitly configured.
+    #[must_use]
+    pub fn effective_private_graph_mode(&self) -> Mode {
+        self.private_graph_mode.unwrap_or(self.mode)
+    }
     /// Effective poll-family mode, independent of other policy families.
     #[must_use]
     pub fn effective_poll_mode(&self) -> Mode {
@@ -182,6 +176,7 @@ impl PolicyConfig {
         PolicyStatus {
             mode: self.mode,
             poll_mode: self.poll_mode,
+            private_graph_mode: self.private_graph_mode,
             scope_configured: scope.is_some(),
             // Enforce with no scope for this tenant is armed in appearance and
             // inert in effect — the disarm-that-reads-as-healthy shape of #36
@@ -202,6 +197,9 @@ pub struct PolicyStatus {
     /// Explicit poll override, when configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poll_mode: Option<Mode>,
+    /// Private graph write override.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_graph_mode: Option<Mode>,
     /// Path-rule and ceiling summary, when a scope is configured.
     pub scope: Option<ScopeSummary>,
     /// Configured to enforce, but with no scope for this tenant.

@@ -24,6 +24,8 @@ pub(crate) enum HookEvent {
     /// Claude Code `PreToolUse` on Bash: record the action and evaluate governed
     /// command policies. Advises first; denial requires enforce mode.
     PreBash,
+    /// Evaluate governed MCP writes.
+    PreMcp,
     /// Claude Code `SessionStart`: print the work-item briefing — the graph's
     /// knowledge of the tracked item's ground, related work, and governed
     /// rules — so it reaches the agent BEFORE its first edit, not at the
@@ -67,6 +69,13 @@ pub(crate) fn run(
         HookEvent::PostRead => Ok(()),
         HookEvent::PostEdit => crate::hook::run_post_edit(tenant),
         HookEvent::PostBash => crate::hook::run_post_bash(),
+        #[cfg(feature = "quipu")]
+        HookEvent::PreMcp => {
+            crate::hook::private_graph::run();
+            Ok(())
+        }
+        #[cfg(not(feature = "quipu"))]
+        HookEvent::PreMcp => Ok(()),
         HookEvent::PreBash => crate::hook::run_pre_bash(),
         #[cfg(feature = "quipu")]
         HookEvent::DiskRecord => crate::hook::run_disk_record(),
