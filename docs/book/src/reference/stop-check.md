@@ -94,6 +94,7 @@ An unanswered question is never counted as clean. The reasons are:
 | `repository_missing` | the repository is no longer there |
 | `no_touch_record` | no tool call of this session was recorded |
 | `touch_record_unreadable`, `touch_record_truncated` | the session file is damaged, or the session touched over 64 repositories |
+| `touch_record_incomplete` | a tool call could not be recorded, so a repository may be missing |
 | `no_session`, `config_unreadable` | the payload has no session id, or the configuration does not parse |
 
 The stop's verdict is the strongest of its repositories: `would_refuse`, then
@@ -151,10 +152,11 @@ also show how many stops hold only older files.
 `stop-check/<session>.json` holds the touched repositories. Both are readable
 by their owner only, and are removed after 14 days without a stop.
 
-A failure to record a touch never affects the tool call. It appends a
+Parallel calls of one session wait for each other, for at most three seconds.
+A failure to record a touch never changes the tool call. It appends a
 `stop_touch_failed` record, and the next call in that repository tries again.
-If none succeeds, the repository is missing from the report, so read
-`stop_touch_failed` beside `stop_check` when counting.
+It also marks the session's record as incomplete. From then on a stop of that
+session is `unknown` with reason `touch_record_incomplete`, never `clean`.
 
 ## Coverage
 

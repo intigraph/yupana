@@ -49,3 +49,22 @@ fn unknown_outranks_clean_and_never_hides_a_refusal() {
     assert!((Verdict::Clean as u8) < Verdict::Unknown as u8);
     assert!((Verdict::Unknown as u8) < Verdict::WouldRefuse as u8);
 }
+
+#[test]
+fn a_record_with_a_lost_call_is_never_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("s.json"), "{}").unwrap();
+    let stop = || {
+        let end = Instant::now() + Duration::from_secs(5);
+        let report = build(
+            &StopCheckConfig::default(),
+            Some("s"),
+            Some(dir.path()),
+            end,
+        );
+        (report.verdict, report.reason)
+    };
+    assert_eq!(stop(), (Verdict::Clean, None));
+    std::fs::write(dir.path().join("s.missed"), "").unwrap();
+    assert_eq!(stop(), (Verdict::Unknown, Some("touch_record_incomplete")));
+}
