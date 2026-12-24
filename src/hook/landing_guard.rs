@@ -28,6 +28,8 @@ use crate::landing::{Landing, RefTarget, RepoRef};
 use crate::policy::Mode;
 #[cfg(feature = "quipu")]
 use crate::project_landing::LandingAuthority;
+#[cfg(feature = "quipu")]
+use landing_record_id::{landing_outcome, landing_record_id};
 
 #[cfg(not(feature = "quipu"))]
 pub(super) fn check(_payload: &str, _command: &str) -> Outcome {
@@ -39,8 +41,9 @@ pub(super) fn check(_payload: &str, _command: &str) -> Outcome {
 #[cfg(feature = "quipu")]
 pub(super) fn check(payload: &str, command: &str) -> Outcome {
     let mut outcome = Outcome::Allow;
+    let mut counted = false;
     for landing in crate::landing::resolve_all(command) {
-        match check_landing(payload, &landing) {
+        match check_landing(payload, &landing, &mut counted) {
             deny @ Outcome::Deny(_) => return deny,
             note @ Outcome::Notify(_) if matches!(outcome, Outcome::Allow) => outcome = note,
             _ => {}
@@ -50,7 +53,7 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
 }
 
 #[cfg(feature = "quipu")]
-fn check_landing(payload: &str, landing: &Landing) -> Outcome {
+fn check_landing(payload: &str, landing: &Landing, counted: &mut bool) -> Outcome {
     let Some(input) = super::HookInput::parse(payload) else {
         return Outcome::Allow;
     };
@@ -115,8 +118,12 @@ fn check_landing(payload: &str, landing: &Landing) -> Outcome {
     // Attest before answering: a verdict the guard acted on but never recorded
     // is exactly the gap moving attestation to the gate was meant to close.
     // Fail-silent, like every other piece of bookkeeping about enforcement.
+    // An ungoverned landing has no verdict to attest: it is only COUNTED, in the
+    // unsigned metrics spool and at most once per command.
     if !matches!(decision, Decision::NotApplicable { .. }) {
         record(&config, &request, &decision, landing, plate.as_ref());
+    } else if !std::mem::replace(counted, true) {
+        landing_item_match::count_not_applicable(&request, landing, plate.as_ref());
     }
 
     let outcome = match decision {
@@ -359,7 +366,9 @@ fn record(
     // condition — it is how the evidence was obtained — and modelling it as a
     // check marked a perfectly good owner landing `uncertified`, which is the
     // record lying about the decision it accompanies. It rides
-    // `scope_provenance` below instead, where derivation facts belong.
+    // `scope_provenance` below instead, where derivation facts belong. The item
+    // match rides there for the same reason: a different item is a fact to count,
+    // not a condition this landing failed.
     let checks = vec![crate::action_certification::CheckInput {
         id: "landing-permitted".into(),
         expected: true.into(),
@@ -390,7 +399,7 @@ fn record(
         sha: String::new(),
         git_ref: recorded_ref.to_string(),
         remote_authority: String::new(),
-        scope_provenance: landing_provenance::scope_provenance(
+        scope_provenance: landing_item_match::scope_provenance(
             serde_json::json!({
                 "parse_incomplete": request.parse_incomplete,
                 "as_of": ts,
@@ -431,62 +440,6 @@ fn record(
     }
 }
 
-/// The spool key for one governed landing.
-///
-/// The acting agent is PART OF THE KEY, not decoration (aegis-an6v8i). `ts` is
-/// whole seconds and the hash covers only the command text, so without the agent
-/// two landings of the SAME command inside one second collide.
-/// [`crate::action_certification::append`] refuses a colliding id whose signed
-/// payload differs, and `record` above discards that error, so the second verdict
-/// was written nowhere and reported nowhere — no duplicate id, no gap, nothing
-/// distinguishable from a landing that never happened. Measured on the live path:
-/// wu and grant, same command, same second, ONE row.
-///
-/// The realistic shape is not two agents. It is ONE agent retrying inside a second
-/// with a DIFFERENT outcome — refuse, arm an override token, retry — which is
-/// exactly the 2026-09-14 wu sequence on scbrown/quipu #241, saved only by the
-/// retry being 13 seconds later. Keeping the REFUSE and dropping the ALLOW
-/// manufactures a false positive inside the soak that gates the block-tier flip.
-///
-/// The agent alone did not close that shape (aegis-djxl44): the retry is the SAME
-/// agent and the SAME command, so only the OUTCOME differs, and the second row was
-/// still refused as a colliding id. Measured through pr-risk's governed consult:
-/// wu REFUSE then wu override-ALLOW, back to back, ONE row; 1.2s apart, two. So the
-/// outcome (the decision plus whether an override was granted) is hashed with the
-/// command.
-///
-/// A byte-identical retry by the same agent still dedupes: same outcome, so the id
-/// matches AND the signed payload hash matches, which is the branch `append` treats
-/// as an idempotent re-send. That property is load-bearing and is asserted in the
-/// tests.
-#[cfg(feature = "quipu")]
-fn landing_record_id(ts: u64, agent: &str, outcome: &str, evidence: &str) -> String {
-    format!(
-        "landing-{ts}-{agent}-{}",
-        &format!("{:x}", md5_ish(&format!("{outcome}\0{evidence}")))[..8]
-    )
-}
-
-/// The part of a verdict a same-second retry can change.
-#[cfg(feature = "quipu")]
-fn landing_outcome(result: &str, override_granted: bool) -> String {
-    if override_granted {
-        format!("{result}+override")
-    } else {
-        result.to_string()
-    }
-}
-
-/// A tiny non-cryptographic digest, used ONLY to give a record a stable id per
-/// distinct command. Not a hash anyone should rely on — the record's integrity
-/// comes from its ed25519 signature, not from this.
-#[cfg(feature = "quipu")]
-fn md5_ish(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x1000_0000_01b3)
-    })
-}
-
 #[cfg(all(test, feature = "quipu"))]
 #[allow(non_snake_case)]
 #[path = "landing_guard_test.rs"]
@@ -494,4 +447,12 @@ mod tests;
 
 #[cfg(feature = "quipu")]
 #[path = "landing_provenance.rs"]
-mod landing_provenance;
+pub(super) mod landing_provenance;
+
+#[cfg(feature = "quipu")]
+#[path = "landing_item_match.rs"]
+mod landing_item_match;
+
+#[cfg(feature = "quipu")]
+#[path = "landing_record_id.rs"]
+mod landing_record_id;

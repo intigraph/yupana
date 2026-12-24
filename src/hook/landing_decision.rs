@@ -66,7 +66,8 @@ pub enum Decision {
     },
     /// The policy does not apply. NOT a lesser allow — no verdict is recorded,
     /// because recording one would put an unbounded stream of ordinary topic
-    /// branch pushes into the attestation spool.
+    /// branch pushes into the attestation spool. The guard counts it in the
+    /// metrics spool instead (`landing_not_applicable`).
     NotApplicable {
         /// Why the policy did not apply.
         reason: String,
@@ -95,7 +96,7 @@ impl Decision {
 ///
 /// The ordering of the arms is the design. Applicability is settled BEFORE
 /// identity, so an agent pushing a topic branch is never asked who it is and
-/// never appears in the spool; and the `Unknown` arm is bounded by the same
+/// never appears in the attestation spool; and the `Unknown` arm is bounded by the same
 /// applicability test, so an unreachable graph refuses landings on a protected
 /// ref rather than every command on the host.
 #[must_use]

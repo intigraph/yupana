@@ -1,5 +1,5 @@
 /// Attach the same observed publisher facts carried by action records.
-pub(super) fn scope_provenance(
+pub(in crate::hook) fn scope_provenance(
     mut scope: serde_json::Value,
     plate: Option<&crate::plate::Observation>,
 ) -> serde_json::Value {

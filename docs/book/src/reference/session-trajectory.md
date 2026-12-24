@@ -199,8 +199,52 @@ handoff procedure. The evaluator itself never clears context, stops a session,
 or installs a hook. A deployment must deliberately supply its signal and config;
 no production handoff is activated by installing this repository.
 
-Action records and landing certification `scope_provenance` echo the observed
+## Work-item attribution
+
+Action records, and the `scope_provenance` of landing certification and landing
+admission records, echo the observed
 plate publisher as `item_source` (`anchor`, `dispatch`, or `spawn`), its integer
 `item_revision`, and its Unix write time `plate_at`. Missing or malformed optional
 publisher fields are omitted. Legacy plates retain item attribution and their
 validated write time; session matching and freshness checks still apply.
+
+### Item match
+
+Landing certification `scope_provenance` also carries `item_match`. It compares
+the item on the plate with the item the job was started for, which the launcher
+exports as `SHANTY_TASK` in the form `eph-<kind>-<item>`. The known kinds are
+`review`, `merge`, `triage`, `task` and `apply`.
+
+| Value | Meaning |
+| --- | --- |
+| `satisfied` | Both items are known and equal |
+| `unsatisfied` | Both items are known and different |
+| `not-applicable` | One side is unknown: no plate item, no job item, or an unrecognized `SHANTY_TASK` form |
+
+`job_item` is recorded whenever `SHANTY_TASK` names one. The match is a fact to
+count, **not a check**: it changes neither the decision nor
+`certification_status`.
+
+`unsatisfied` is not always a fault. A job started for a bundle of items names
+the bundle in `SHANTY_TASK`, while the plate names the member in progress. The
+hook does not query the tracker, so a reader must resolve bundle members through
+`job_item` before counting mismatches.
+
+### Landings no policy governs
+
+A push to a topic branch, or a landing on a repository without a landing policy,
+has no verdict and is not signed. It writes one `landing_not_applicable` line to
+the [metrics spool](enforcement-trace.md) and prints nothing. A command with
+several such landings writes one line, for the first of them.
+
+| Field | Meaning |
+| --- | --- |
+| `repo`, `verb` | Repository name, and `push` or `merge` |
+| `ref`, `ref_resolution` | Target ref and how it was obtained; `UNKNOWN` and `unknown` when a push does not name it |
+| `item` | Plate item, omitted when unknown |
+| `item_match`, `job_item` | As above |
+| `item_source`, `item_revision`, `plate_at` | Plate publisher fields, as above |
+
+The line is written only where the landing policy is evaluated: policy mode is
+not `off`, Quipu is configured, and the command's repository resolves. A failed
+write is dropped and never affects the command.

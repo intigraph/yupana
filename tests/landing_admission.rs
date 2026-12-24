@@ -82,6 +82,7 @@ impl Fixture {
             .env("YUPANA_ACTION_KEY", root.join("verifier.pk8"))
             .env("YUPANA_ACTION_SPOOL", root.join("admission.jsonl"))
             .env("SHANTY_AGENT", "tester")
+            .env("SHANTY_ROOT", root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -283,4 +284,36 @@ fn explicit_cli_host_is_not_collapsed_to_default_github_authority() {
         !denied(&output),
         "different authority is outside this explicit scope: {output}"
     );
+}
+
+#[test]
+fn signed_record_carries_the_plate_publisher_only_when_a_plate_is_read() {
+    let fixture = Fixture::new("advise", "warn", "github.com");
+    let command = "gh pr merge 42 --repo example/project";
+    fixture.hook(command, None);
+    let crew = fixture.dir.path().join("crew/tester");
+    std::fs::create_dir_all(&crew).unwrap();
+    let at = yupana::projection_cache::now_secs();
+    let plate =
+        serde_json::json!({"item":"task-1","at":at,"session":null,"source":"spawn","revision":9});
+    std::fs::write(crew.join("plate.json"), plate.to_string()).unwrap();
+    fixture.hook(command, None);
+
+    let records = fixture.records();
+    assert_eq!(records.len(), 2);
+    for record in &records {
+        assert!(verify(record, &fixture.verifier_public));
+        assert_eq!(record.certification_status, "uncertified");
+    }
+    let (without, with) = (&records[0], &records[1]);
+    assert_eq!(without.item, None);
+    for field in ["item_source", "item_revision", "plate_at"] {
+        assert!(without.scope_provenance.get(field).is_none(), "{field}");
+    }
+    assert_eq!(with.item.as_deref(), Some("task-1"));
+    assert_eq!(with.scope_provenance["item_source"], "spawn");
+    assert_eq!(with.scope_provenance["item_revision"], 9);
+    assert_eq!(with.scope_provenance["plate_at"], at);
+    // The existing provenance is added to, not replaced.
+    assert_eq!(with.scope_provenance["transport"], "UNKNOWN");
 }
