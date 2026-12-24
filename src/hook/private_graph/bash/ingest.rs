@@ -128,7 +128,7 @@ pub(super) fn script(
                 Value::Text => posted.parts.push(value.to_owned()),
                 Value::Data => readable |= posted.add(data(value)),
                 Value::Journal => {
-                    readable |= posted.add(journal(root, value).and_then(|path| data(&path)))
+                    readable |= posted.add(journal(root, value).and_then(|path| data(&path)));
                 }
             }
         } else if arg.starts_with('{') || arg.starts_with("urn:") {
