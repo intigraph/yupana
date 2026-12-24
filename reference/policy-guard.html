@@ -854,6 +854,25 @@ writes with <code>--server</code>. Local <code>--db</code> commands pass. For Py
 <code>python3 -c</code> and <code>node -e</code>, the guard uses a text test for a protected
 origin, write path and private name in the same program. It can associate
 unrelated literals or miss computed values. Removal-only update text passes.</p>
+<p>For the ingest script, the guard separates posted data from option values:</p>
+<ul>
+<li>Posted data is each file operand, the value of <code>--turtle</code> or <code>--file</code>, <code>-</code>,
+a heredoc and a <code>&lt; file</code> redirect.</li>
+<li><code>--recover</code> and <code>--reconcile</code> name a journal directory. The guard reads its
+prepared request when that regular file is the only entry. Any other content
+reports <strong>NOT EVALUATED</strong>.</li>
+<li>The values of <code>--task</code>, <code>--client</code>, <code>--assert-distinct</code>, <code>--distinct-reason</code>,
+<code>--distinct-reasons</code>, <code>--directive-traceability-due-at</code>, <code>--graph</code>,
+<code>--reason-file</code> and <code>--retracted-result</code> are not posted files, so a file they
+name is not read. A private name in the value itself is a finding.</li>
+<li>An unknown option can be a switch before a posted file, or it can take a
+value. If the next word is a regular file, the guard reads it as posted data.
+If it is not a file, the guard checks its text only, and reports
+<strong>NOT EVALUATED</strong> unless it could read other posted data in the command.</li>
+<li><code>--help</code>, <code>--version</code> and <code>--survey-conventions</code> post nothing and pass.</li>
+</ul>
+<p>A variable in any of these words is an unresolved payload. A private name found
+in one part is reported ahead of another part that cannot be read.</p>
 <p>Unresolved destinations and curl configuration files report <strong>NOT EVALUATED</strong>.
 A variable in a header or payload for a known unrelated host stays quiet.
 A variable payload or missing body on an explicit posting method at a
