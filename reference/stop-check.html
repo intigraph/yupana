@@ -195,11 +195,38 @@ top level of:</p>
 <ul>
 <li>the directory of each shell call: the call's own <code>cwd</code> or <code>workdir</code> when the
 harness gives one, otherwise the session's <code>cwd</code></li>
+<li>each repository that the text of a shell command reaches by path; see
+<a href="#paths-in-a-shell-command">Paths in a shell command</a></li>
 <li>each path named by <code>Edit</code>, <code>Write</code>, <code>MultiEdit</code>, <code>NotebookEdit</code> and
 <code>apply_patch</code></li>
 </ul>
 <p>A linked worktree is its own repository. Paths outside any repository are
 skipped.</p>
+<h3 id="paths-in-a-shell-command"><a class="header" href="#paths-in-a-shell-command">Paths in a shell command</a></h3>
+<p>The command's text is read with the same shell parser as the other command
+checks. Neither the command nor git is run. These paths are taken:</p>
+<ul>
+<li>the directory of <code>cd</code>, <code>pushd</code>, <code>git -C</code> (also repeated) and
+<code>git --work-tree</code></li>
+<li>the target of an output redirection, <code>tee</code>, <code>sed -i</code>, <code>cp</code>, <code>mv</code> and
+<code>install</code>, and the files that <code>mv</code> moves away</li>
+</ul>
+<p>A relative path resolves against the earlier directory changes of the same
+command, each subshell on its own. The text is read in order, as if every <code>&amp;&amp;</code>
+succeeded. <code>~</code> and <code>$HOME</code> are the home directory. A directory that does not
+exist, a new file in such a directory, and a path outside any repository are
+ignored. Text in quotes or in a heredoc is not a command.</p>
+<p><strong>Unresolved paths.</strong> A path with any other variable, a substitution or a glob
+is not guessed, and neither is a relative path after such a directory change.
+These are counted in <code>unresolved_paths</code>. The hooks before and after one call
+count it once when the harness gives the call an id.</p>
+<p><strong>Read only by command.</strong> A repository is marked <code>read_only_by_command</code> when
+every command that reached it clearly only read there, such as <code>git log</code>,
+<code>git status</code>, <code>cat</code>, <code>ls</code>, <code>rg</code> or <code>sed -n 1,40p</code>, or when nothing ran there at
+all. The directory a call starts in is treated the same way. Anything else
+counts as touched: an unknown program, a script, a command that does not
+parse, and a directory change that can fail or be skipped. One such command is
+enough, and an edit always counts.</p>
 <p><strong>What git says about each one.</strong> What changed a file does not matter, so a
 file written by a heredoc or a generator counts like any other:</p>
 <ul>
@@ -241,7 +268,8 @@ the files can be theirs.</p>
 </tbody></table>
 </div>
 <p>The stop's verdict is the strongest of its repositories: <code>would_refuse</code>, then
-<code>unknown</code>, then <code>clean</code>.</p>
+<code>unknown</code>, then <code>clean</code>. Repositories that were only read are included.
+<code>verdict_without_read_only</code> in the metrics record leaves them out.</p>
 <h2 id="configuration"><a class="header" href="#configuration">Configuration</a></h2>
 <pre><code class="language-toml">[yupana.stop_check]
 mode = "off"               # off | report
@@ -268,10 +296,12 @@ repository's <code>.bobbin/config.toml</code> can override it for calls made the
 <h2 id="where-the-results-are"><a class="header" href="#where-the-results-are">Where the results are</a></h2>
 <p><strong>Metrics.</strong> Each checked stop appends one <code>stop_check</code> record to the
 <a href="enforcement-trace.html">enforcement trace</a>: <code>verdict</code>, <code>mode</code>, <code>duration_ms</code>,
-the file and commit counts, the number of repositories per verdict, and <code>repos</code>
+<code>verdict_without_read_only</code>, <code>unresolved_paths</code>, <code>repositories_read_only</code>, the
+file and commit counts, the number of repositories per verdict, and <code>repos</code>
 with one entry per repository. It carries repository names but no paths and no
-file names. To count what a refusing mode would have refused:</p>
-<pre><code class="language-sh">jq -r 'select(.kind == "stop_check") | .verdict' \
+file names. To count what a refusing mode would have refused, without the
+repositories that were only read:</p>
+<pre><code class="language-sh">jq -r 'select(.kind == "stop_check") | .verdict_without_read_only' \
   ~/.local/state/yupana/metrics.jsonl | sort | uniq -c
 </code></pre>
 <p><code>session_files</code>, <code>older_files</code> and <code>unpushed</code> are separate, so the same records
@@ -295,11 +325,19 @@ remembered depends on which tool hooks a harness runs:</p>
 <tr><td>Agy</td><td>only where the host wires <code>pre-bash</code></td><td>only where the host wires <code>pre-edit</code></td></tr>
 </tbody></table>
 </div>
+<p>Codex sends its shell calls under the name <code>Bash</code> with the payload Claude Code
+uses, so a host that wires <code>pre-bash</code> for both covers both. The bundle leaves
+<code>pre-bash</code> to the host. A Codex installation with only the bundle records its
+patches but no shell call.</p>
 <p>A session with no recorded call is <code>unknown</code> with <code>no_touch_record</code>.</p>
 <p>The check does not see:</p>
 <ul>
-<li>a repository reached only inside a command, such as <code>cd ../other &amp;&amp; …</code> or
-<code>git -C ../other …</code></li>
+<li>a path that a shell command passes in any other way: <code>make -C</code>,
+<code>cargo --manifest-path</code>, <code>git clone</code>, <code>git worktree add</code>, <code>git --git-dir</code>,
+<code>GIT_DIR</code> and <code>GIT_WORK_TREE</code>, <code>touch</code>, <code>rm</code>, or the arguments of a script</li>
+<li>what a script, an alias or a function from outside the command does</li>
+<li>a repository or directory that the same command creates, where only
+<code>pre-bash</code> is wired: it does not exist yet when the hook runs</li>
 <li>writes made by MCP tools</li>
 <li>commits on branches other than the checked-out one, and stashes</li>
 <li>a push made after the last fetch by another clone; the check contacts no
