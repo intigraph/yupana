@@ -177,25 +177,26 @@ fn visit<'t>(node: Node<'t>, bytes: &[u8], scope: &[usize], at: Position<'t>, re
                 }
             })
             .collect();
+        // Looked up once: the search starts at the root, so it is slow in a
+        // long chain.
         #[cfg(feature = "quipu")]
-        let heredoc = node
-            .parent()
-            .filter(|p| p.kind() == "redirected_statement")
-            .and_then(|parent| {
-                let mut cursor = parent.walk();
-                let redirect = parent
-                    .named_children(&mut cursor)
-                    .find(|n| n.kind() == "heredoc_redirect")?;
-                let body = redirect
-                    .named_children(&mut cursor)
-                    .find(|n| n.kind() == "heredoc_body")?;
-                body.utf8_text(bytes).ok().map(str::to_owned)
-            });
+        let statement = node.parent().filter(|p| p.kind() == "redirected_statement");
+        #[cfg(feature = "quipu")]
+        let heredoc = statement.and_then(|parent| {
+            let mut cursor = parent.walk();
+            let redirect = parent
+                .named_children(&mut cursor)
+                .find(|n| n.kind() == "heredoc_redirect")?;
+            let body = redirect
+                .named_children(&mut cursor)
+                .find(|n| n.kind() == "heredoc_body")?;
+            body.utf8_text(bytes).ok().map(str::to_owned)
+        });
         let command = Command {
             #[cfg(feature = "quipu")]
             heredoc,
             #[cfg(feature = "quipu")]
-            input: input::read(node, at.redirected, bytes),
+            input: input::read([Some(node), statement, at.redirected], bytes),
             text: node.utf8_text(bytes).unwrap_or_default().to_string(),
             words,
             paths,

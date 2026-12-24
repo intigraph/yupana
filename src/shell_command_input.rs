@@ -14,13 +14,11 @@ pub(crate) struct Input {
     pub late_words: Vec<(String, bool)>,
 }
 
-/// `carried` is the statement that redirects a list this command ends.
-pub(super) fn read(command: Node<'_>, carried: Option<Node<'_>>, bytes: &[u8]) -> Input {
+/// `owners` hold the redirections: the command itself, the statement around it
+/// and the statement around a list that it ends.
+pub(super) fn read(owners: [Option<Node<'_>>; 3], bytes: &[u8]) -> Input {
     let mut input = Input::default();
-    let parent = command
-        .parent()
-        .filter(|parent| parent.kind() == "redirected_statement");
-    for owner in [Some(command), parent, carried].into_iter().flatten() {
+    for owner in owners.into_iter().flatten() {
         let mut cursor = owner.walk();
         for redirect in owner.named_children(&mut cursor) {
             match redirect.kind() {
