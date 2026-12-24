@@ -15,11 +15,42 @@ top level of:
 
 - the directory of each shell call: the call's own `cwd` or `workdir` when the
   harness gives one, otherwise the session's `cwd`
+- each repository that the text of a shell command reaches by path; see
+  [Paths in a shell command](#paths-in-a-shell-command)
 - each path named by `Edit`, `Write`, `MultiEdit`, `NotebookEdit` and
   `apply_patch`
 
 A linked worktree is its own repository. Paths outside any repository are
 skipped.
+
+### Paths in a shell command
+
+The command's text is read with the same shell parser as the other command
+checks. Neither the command nor git is run. These paths are taken:
+
+- the directory of `cd`, `pushd`, `git -C` (also repeated) and
+  `git --work-tree`
+- the target of an output redirection, `tee`, `sed -i`, `cp`, `mv` and
+  `install`, and the files that `mv` moves away
+
+A relative path resolves against the earlier directory changes of the same
+command, each subshell on its own. The text is read in order, as if every `&&`
+succeeded. `~` and `$HOME` are the home directory. A directory that does not
+exist, a new file in such a directory, and a path outside any repository are
+ignored. Text in quotes or in a heredoc is not a command.
+
+**Unresolved paths.** A path with any other variable, a substitution or a glob
+is not guessed, and neither is a relative path after such a directory change.
+These are counted in `unresolved_paths`. The hooks before and after one call
+count it once when the harness gives the call an id.
+
+**Read only by command.** A repository is marked `read_only_by_command` when
+every command that reached it clearly only read there, such as `git log`,
+`git status`, `cat`, `ls`, `rg` or `sed -n 1,40p`, or when nothing ran there at
+all. The directory a call starts in is treated the same way. Anything else
+counts as touched: an unknown program, a script, a command that does not
+parse, and a directory change that can fail or be skipped. One such command is
+enough, and an edit always counts.
 
 **What git says about each one.** What changed a file does not matter, so a
 file written by a heredoc or a generator counts like any other:
@@ -66,7 +97,8 @@ An unanswered question is never counted as clean. The reasons are:
 | `no_session`, `config_unreadable` | the payload has no session id, or the configuration does not parse |
 
 The stop's verdict is the strongest of its repositories: `would_refuse`, then
-`unknown`, then `clean`.
+`unknown`, then `clean`. Repositories that were only read are included.
+`verdict_without_read_only` in the metrics record leaves them out.
 
 ## Configuration
 
@@ -99,12 +131,14 @@ repository's `.bobbin/config.toml` can override it for calls made there.
 
 **Metrics.** Each checked stop appends one `stop_check` record to the
 [enforcement trace](enforcement-trace.md): `verdict`, `mode`, `duration_ms`,
-the file and commit counts, the number of repositories per verdict, and `repos`
+`verdict_without_read_only`, `unresolved_paths`, `repositories_read_only`, the
+file and commit counts, the number of repositories per verdict, and `repos`
 with one entry per repository. It carries repository names but no paths and no
-file names. To count what a refusing mode would have refused:
+file names. To count what a refusing mode would have refused, without the
+repositories that were only read:
 
 ```sh
-jq -r 'select(.kind == "stop_check") | .verdict' \
+jq -r 'select(.kind == "stop_check") | .verdict_without_read_only' \
   ~/.local/state/yupana/metrics.jsonl | sort | uniq -c
 ```
 
@@ -134,12 +168,21 @@ remembered depends on which tool hooks a harness runs:
 | OpenCode | only where the host wires `pre-bash` | `pre-edit` in the bundle |
 | Agy | only where the host wires `pre-bash` | only where the host wires `pre-edit` |
 
+Codex sends its shell calls under the name `Bash` with the payload Claude Code
+uses, so a host that wires `pre-bash` for both covers both. The bundle leaves
+`pre-bash` to the host. A Codex installation with only the bundle records its
+patches but no shell call.
+
 A session with no recorded call is `unknown` with `no_touch_record`.
 
 The check does not see:
 
-- a repository reached only inside a command, such as `cd ../other && …` or
-  `git -C ../other …`
+- a path that a shell command passes in any other way: `make -C`,
+  `cargo --manifest-path`, `git clone`, `git worktree add`, `git --git-dir`,
+  `GIT_DIR` and `GIT_WORK_TREE`, `touch`, `rm`, or the arguments of a script
+- what a script, an alias or a function from outside the command does
+- a repository or directory that the same command creates, where only
+  `pre-bash` is wired: it does not exist yet when the hook runs
 - writes made by MCP tools
 - commits on branches other than the checked-out one, and stashes
 - a push made after the last fetch by another clone; the check contacts no

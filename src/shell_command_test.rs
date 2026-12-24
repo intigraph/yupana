@@ -57,3 +57,114 @@ fn expansions_remain_uncertain_but_single_quoted_dollars_are_literal() {
     assert!(parse("git push \"$(echo origin)\" main").incomplete);
     assert!(!parse("echo '$REMOTE'").incomplete);
 }
+
+#[test]
+fn a_word_is_a_path_only_when_the_text_says_which() {
+    let known = |word: &str| {
+        let parsed = parse(&format!("cd {word}"));
+        assert_eq!(
+            parsed.commands[0].paths.len(),
+            parsed.commands[0].words.len()
+        );
+        parsed.commands[0].paths[1].text(Some("/h"))
+    };
+    for (word, path) in [
+        ("/a", "/a"),
+        ("'a b'", "a b"),
+        ("a\\ b", "a b"),
+        ("\"a b\"/c", "a b/c"),
+        ("~", "/h"),
+        ("~/a", "/h/a"),
+        ("~/\"a b\"/c", "/h/a b/c"),
+        ("$HOME", "/h"),
+        ("\"${HOME}/a b\"", "/h/a b"),
+        ("'~/a'", "~/a"),
+        ("'$HOME'", "$HOME"),
+        ("'a*b'", "a*b"),
+        ("a\\*b", "a*b"),
+        ("''", ""),
+    ] {
+        assert_eq!(known(word).as_deref(), Some(path), "{word}");
+    }
+    for word in [
+        "$X",
+        "\"$X/a\"",
+        "$HOMES",
+        "${HOME%/}",
+        "~other/a",
+        "a*",
+        "a?",
+        "[ab]",
+        "a{b,c}",
+        "$(pwd)",
+        "`pwd`",
+        "$'a'",
+        "~\"/a\"",
+    ] {
+        assert_eq!(known(word), None, "{word}");
+    }
+}
+
+#[test]
+fn output_redirections_are_effects_in_their_place() {
+    let writes = |source: &str| -> Vec<(usize, String)> {
+        let text = |what: &EffectKind| match what {
+            EffectKind::Write(path) => path.text(None).unwrap_or("?".into()),
+            EffectKind::Opaque => "opaque".into(),
+        };
+        let effects = parse(source).effects;
+        effects.iter().map(|e| (e.before, text(&e.what))).collect()
+    };
+    let at = |before: usize, path: &str| (before, path.to_string());
+    for operator in [">", ">>", "&>", "&>>", ">|", ">&", "2>"] {
+        assert_eq!(
+            writes(&format!("a {operator} f")),
+            [at(0, "f")],
+            "{operator}"
+        );
+    }
+    assert_eq!(writes("a < f; b 2>&1; c 2>&-; d > >(cat)"), []);
+    assert_eq!(writes("a; { b; c; } > f"), [at(1, "f")]);
+    assert_eq!(writes("a; cat <<'X' > f && b\n> g\nX"), [at(2, "f")]);
+    assert_eq!(writes("a > \"$F\""), [at(0, "?")]);
+    // Each belongs to its own command, not to the whole list.
+    assert_eq!(writes("a > f && b && c > g"), [at(0, "f"), at(2, "g")]);
+    assert_eq!(writes("a && b | c > g; d"), [at(1, "g")]);
+    assert_eq!(writes("a && b > f && c > g && d"), [at(1, "f"), at(2, "g")]);
+    assert_eq!(writes("a && b <<'X' > f && c\nX"), [at(2, "f")]);
+    assert_eq!(writes("a && cat > g <<'X'\nb > h\nX"), [at(1, "g")]);
+    // Wrappers change the number of commands, not the place.
+    assert_eq!(writes("env -C d a; b > f"), [at(2, "f")]);
+    assert_eq!(writes("a; sh -c 'b; c > f'"), [at(2, "f")]);
+    assert_eq!(writes("a; sh run.sh; b"), [at(1, "opaque")]);
+    assert_eq!(writes("find . 2> f -delete"), [at(0, "f"), at(0, "opaque")]);
+}
+
+#[test]
+fn a_command_that_may_be_skipped_says_so() {
+    let source = "a || b; if c; then d; fi; for x in y; do e; done; f && g";
+    let conditional: Vec<bool> = parse(source)
+        .commands
+        .iter()
+        .map(|c| c.conditional)
+        .collect();
+    assert_eq!(conditional, [false, true, true, true, true, false, false]);
+}
+
+#[test]
+fn a_long_chain_is_read_whole_and_deep_nesting_does_not_overflow() {
+    for part in ["ls && ", "ls || ", "ls > f && "] {
+        let parsed = parse(&format!("git push && {}git pull", part.repeat(10_000)));
+        assert!(!parsed.incomplete);
+        assert_eq!(parsed.commands.len(), 10_002);
+        assert_eq!(parsed.commands[0].words, ["git", "push"]);
+        assert_eq!(parsed.commands[10_001].words, ["git", "pull"]);
+    }
+    let deep = parse(&format!(
+        "{}ls{}; git push",
+        "(".repeat(5000),
+        ")".repeat(5000)
+    ));
+    assert!(deep.incomplete && deep.partial);
+    assert_eq!(deep.commands.last().unwrap().words, ["git", "push"]);
+}

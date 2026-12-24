@@ -3,7 +3,7 @@
 //!
 //! Detection is by GIT STATE, never by tool name. [`touch`] records which
 //! repositories a session worked in (the directory of each shell call, the
-//! path of each edit); at the stop [`git_state`] asks git what is outstanding
+//! paths [`reach`] finds in its command, the path of each edit); at the stop [`git_state`] asks git what is outstanding
 //! there, so a file written by a heredoc or a generator is as visible as one
 //! written by an edit tool.
 //!
@@ -19,6 +19,8 @@
 
 mod exempt;
 mod git_state;
+mod programs;
+mod reach;
 mod report;
 pub(crate) mod touch;
 

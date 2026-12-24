@@ -106,6 +106,8 @@ struct RepoRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<String>,
     first_touched_ms: u64,
+    /// Every shell command that reached it clearly only read there.
+    read_only_by_command: bool,
     /// Other sessions that touched this checkout in the last day: files here
     /// may be theirs.
     other_sessions: usize,
@@ -128,6 +130,8 @@ pub(super) struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
     pub notes: Vec<String>,
+    /// Paths in shell commands that were counted instead of guessed.
+    unresolved_paths: u64,
     repositories: Vec<RepoRow>,
 }
 
@@ -139,6 +143,7 @@ impl Report {
             verdict: Verdict::Unknown,
             reason: Some(reason),
             notes: vec![note],
+            unresolved_paths: 0,
             repositories: Vec::new(),
         }
     }
@@ -149,11 +154,26 @@ impl Report {
             let rows = self.repositories.iter();
             rows.filter(|r| r.verdict == verdict).count()
         };
+        let written = || self.repositories.iter().filter(|r| !r.read_only_by_command);
+        // Something not evaluated stays unknown in both verdicts.
+        let without_read_only = match (strongest(written()), self.reason) {
+            (Verdict::Clean, Some(_)) => Verdict::Unknown,
+            (verdict, _) => verdict,
+        };
         let mut fields: Vec<(&'static str, Value)> = vec![
             ("verdict", self.verdict.as_str().into()),
+            (
+                "verdict_without_read_only",
+                without_read_only.as_str().into(),
+            ),
+            ("unresolved_paths", self.unresolved_paths.into()),
             ("reason", self.reason.into()),
             ("notes", self.notes.len().into()),
             ("repositories", self.repositories.len().into()),
+            (
+                "repositories_read_only",
+                (self.repositories.len() - written().count()).into(),
+            ),
             ("repositories_clean", with(Verdict::Clean).into()),
             ("repositories_unknown", with(Verdict::Unknown).into()),
             (
@@ -179,6 +199,10 @@ impl RepoRow {
         row.insert("repo".into(), name.to_string_lossy().into());
         row.insert("verdict".into(), self.verdict.as_str().into());
         row.insert("other_sessions".into(), self.other_sessions.into());
+        row.insert(
+            "read_only_by_command".into(),
+            self.read_only_by_command.into(),
+        );
         for (key, value) in [("reason", self.reason), ("upstream", self.upstream)] {
             if let Some(value) = value {
                 row.insert(key.into(), value.into());
@@ -233,11 +257,7 @@ pub(super) fn build(
             RepoRow::new(touched, other_sessions, state, &exemptions)
         })
         .collect();
-    let mut verdict = repositories
-        .iter()
-        .map(|r| r.verdict)
-        .max_by_key(|v| *v as u8)
-        .unwrap_or(Verdict::Clean);
+    let mut verdict = strongest(repositories.iter());
     let mut reason = None;
     if known.truncated {
         notes.push("too many repositories touched; some were not recorded".into());
@@ -251,8 +271,16 @@ pub(super) fn build(
         verdict,
         reason,
         notes,
+        unresolved_paths: known.unresolved_paths,
         repositories,
     }
+}
+
+/// The strongest verdict; nothing to check is clean.
+fn strongest<'a>(rows: impl Iterator<Item = &'a RepoRow>) -> Verdict {
+    rows.map(|r| r.verdict)
+        .max_by_key(|v| *v as u8)
+        .unwrap_or(Verdict::Clean)
 }
 
 /// Read one repository inside its own limit and the total one, naming which
@@ -287,6 +315,7 @@ impl RepoRow {
             reason: None,
             detail: None,
             first_touched_ms: touched.first_ms,
+            read_only_by_command: touched.read_only,
             other_sessions,
             branch: None,
             upstream: None,
