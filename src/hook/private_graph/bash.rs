@@ -2,10 +2,11 @@
 use super::{Mode, Outcome, Path, PrivatePolicy};
 use crate::hook::pre_bash::combine_advisories as combine;
 use crate::shell_command::Command;
-use std::io::Read;
+use std::{io::Read, slice::from_ref};
 use url::Url;
 
 mod http;
+mod ingest;
 
 const FILE_LIMIT: usize = 8;
 const BYTE_LIMIT: u64 = 1_048_576;
@@ -130,13 +131,18 @@ fn client(
     } else {
         (program, args)
     };
+    let late = &cmd.input.late_words;
+    let mut words = args.iter().chain(late.iter().map(|(word, _)| word));
     let cli = matches!(name, "quipu" | "qp");
     if (!cli && !matches!(name, "ingest-episode.py" | "graph-extract"))
-        || args.iter().any(|a| a == "--db" || a.starts_with("--db="))
+        || words.clone().any(|a| a == "--db" || a.starts_with("--db="))
     {
         return Outcome::Allow;
     }
-    let mut words = args.iter();
+    let dynamic = |arg: &str| {
+        cmd.dynamic_words.iter().any(|word| word == arg)
+            || late.iter().any(|(word, expands)| *expands && word == arg)
+    };
     let mut origin = None;
     let mut operands = Vec::new();
     while let Some(word) = words.next() {
@@ -185,46 +191,25 @@ fn client(
         }
         "ingest"
     };
-    let body = if args
-        .iter()
-        .any(|arg| cmd.dynamic_words.iter().any(|word| word.as_str() == *arg))
-    {
-        Err("unresolved payload")
+    let posted = if cli {
+        ingest::client(args, dynamic, cmd, files, op)
     } else {
-        ingest(args, cmd, files, cli, op)
-    };
-    super::evaluate(
-        rules,
-        mode,
-        origin.as_deref(),
-        op,
-        body.as_deref().map_err(|e| *e),
-    )
-}
-
-fn ingest(args: &[&str], cmd: &Command, files: &mut Files<'_>, cli: bool, op: &str) -> Payload {
-    let mut parts = Vec::new();
-    let mut args = args.iter().copied();
-    while let Some(arg) = args.next() {
-        let value = match arg {
-            "-" => cmd.heredoc.clone().ok_or("unreadable stdin")?,
-            "--file" | "-f" => files.read(args.next().ok_or("missing file")?)?,
-            "--graph" | "--update" | "--sparql" | "--data" | "-g" => {
-                args.next().ok_or("missing option value")?.to_owned()
-            }
-            _ if arg.starts_with("--file=") => files.read(&arg[7..])?,
-            _ if arg.starts_with('-') || arg.starts_with('{') || arg.starts_with("urn:") => {
-                arg.to_owned()
-            }
-            _ if cli && (op == "update" || !files.root.join(arg).is_file()) => arg.to_owned(),
-            _ => files.read(arg)?,
-        };
-        parts.push(value);
-    }
-    if let Some(body) = &cmd.heredoc {
-        if !parts.contains(body) {
-            parts.push(body.clone());
+        match ingest::script(args, dynamic, cmd, files) {
+            Some(posted) => posted,
+            None => return Outcome::Allow,
         }
+    };
+    // Per rule, a private name that was found says more than a part that could
+    // not be read.
+    let mut result = Outcome::Allow;
+    for rule in rules {
+        let faults = posted.fault.map(Err);
+        let bodies = posted.parts.iter().map(|part| Ok(part.as_str()));
+        let first = bodies
+            .chain(faults)
+            .map(|body| super::evaluate(from_ref(rule), mode, origin.as_deref(), op, body))
+            .find(|outcome| !matches!(outcome, Outcome::Allow));
+        result = combine(result, first.unwrap_or(Outcome::Allow));
     }
-    Ok(parts.join("\n"))
+    result
 }

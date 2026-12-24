@@ -14,6 +14,8 @@ pub(crate) struct Command {
     pub paths: Vec<PathWord>,
     #[cfg(feature = "quipu")]
     pub heredoc: Option<String>,
+    #[cfg(feature = "quipu")]
+    pub input: Input,
     pub dynamic_words: Vec<String>,
     /// Nested execution environments; directory changes do not escape them.
     pub scope: Vec<usize>,
@@ -175,23 +177,26 @@ fn visit<'t>(node: Node<'t>, bytes: &[u8], scope: &[usize], at: Position<'t>, re
                 }
             })
             .collect();
+        // Looked up once: the search starts at the root, so it is slow in a
+        // long chain.
         #[cfg(feature = "quipu")]
-        let heredoc = node
-            .parent()
-            .filter(|p| p.kind() == "redirected_statement")
-            .and_then(|parent| {
-                let mut cursor = parent.walk();
-                let redirect = parent
-                    .named_children(&mut cursor)
-                    .find(|n| n.kind() == "heredoc_redirect")?;
-                let body = redirect
-                    .named_children(&mut cursor)
-                    .find(|n| n.kind() == "heredoc_body")?;
-                body.utf8_text(bytes).ok().map(str::to_owned)
-            });
+        let statement = node.parent().filter(|p| p.kind() == "redirected_statement");
+        #[cfg(feature = "quipu")]
+        let heredoc = statement.and_then(|parent| {
+            let mut cursor = parent.walk();
+            let redirect = parent
+                .named_children(&mut cursor)
+                .find(|n| n.kind() == "heredoc_redirect")?;
+            let body = redirect
+                .named_children(&mut cursor)
+                .find(|n| n.kind() == "heredoc_body")?;
+            body.utf8_text(bytes).ok().map(str::to_owned)
+        });
         let command = Command {
             #[cfg(feature = "quipu")]
             heredoc,
+            #[cfg(feature = "quipu")]
+            input: input::read([Some(node), statement, at.redirected], bytes),
             text: node.utf8_text(bytes).unwrap_or_default().to_string(),
             words,
             paths,
@@ -305,6 +310,12 @@ mod tests;
 #[path = "shell_command_paths.rs"]
 mod paths;
 pub(crate) use paths::PathWord;
+
+#[cfg(feature = "quipu")]
+#[path = "shell_command_input.rs"]
+mod input;
+#[cfg(feature = "quipu")]
+use input::Input;
 
 #[path = "shell_command_wrappers.rs"]
 mod wrappers;
