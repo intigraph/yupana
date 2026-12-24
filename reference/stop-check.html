@@ -264,6 +264,7 @@ the files can be theirs.</p>
 <tr><td><code>repository_missing</code></td><td>the repository is no longer there</td></tr>
 <tr><td><code>no_touch_record</code></td><td>no tool call of this session was recorded</td></tr>
 <tr><td><code>touch_record_unreadable</code>, <code>touch_record_truncated</code></td><td>the session file is damaged, or the session touched over 64 repositories</td></tr>
+<tr><td><code>touch_record_incomplete</code></td><td>a tool call could not be recorded, so a repository may be missing</td></tr>
 <tr><td><code>no_session</code>, <code>config_unreadable</code></td><td>the payload has no session id, or the configuration does not parse</td></tr>
 </tbody></table>
 </div>
@@ -311,10 +312,11 @@ also show how many stops hold only older files.</p>
 200 files per repository, this session's first, and is replaced at each stop.
 <code>stop-check/&lt;session&gt;.json</code> holds the touched repositories. Both are readable
 by their owner only, and are removed after 14 days without a stop.</p>
-<p>A failure to record a touch never affects the tool call. It appends a
+<p>Parallel calls of one session wait for each other, for at most three seconds.
+A failure to record a touch never changes the tool call. It appends a
 <code>stop_touch_failed</code> record, and the next call in that repository tries again.
-If none succeeds, the repository is missing from the report, so read
-<code>stop_touch_failed</code> beside <code>stop_check</code> when counting.</p>
+It also marks the session's record as incomplete. From then on a stop of that
+session is <code>unknown</code> with reason <code>touch_record_incomplete</code>, never <code>clean</code>.</p>
 <h2 id="coverage"><a class="header" href="#coverage">Coverage</a></h2>
 <p>The hook bundle wires <code>Stop</code> for Claude Code, Codex, OpenCode and Agy. What is
 remembered depends on which tool hooks a harness runs:</p>
