@@ -268,7 +268,8 @@ projection_cache_ttl_secs = 3600
 # YUPANA_PROJECTION_HTTP_TIMEOUT_SECS=15
 
 [yupana.policy]
-# "off" (inert) | "advise" (report only) | "enforce" (deny).
+# "off" (inert) | "observe" (the two scope checks record, every other guard is
+# off) | "advise" (report only) | "enforce" (deny).
 mode = "off"
 # Wall-clock budget for the whole pre-edit guard (ms). Expiry =&gt; allow.
 deadline_ms = 100
@@ -283,13 +284,14 @@ verify = false
 # The work-item scope rung (docs/work-scoped-governance.md), used when a
 # tenant has NO entry in [yupana.policy.scopes.*]: the paths prior work on
 # the agent's tracked item touched, projected from quipu's provenance chain.
-# "off" (default) | "advise" (report out-of-scope edits, and say once per
+# "off" (default) | "observe" (record what "advise" would report, and tell
+# nobody) | "advise" (report out-of-scope edits, and say once per
 # session when no scope applies at all) | "enforce" (deny out-of-scope
 # edits). `mode` stays a ceiling; needs [yupana.quipu] and a tracker plate
 # ($SHANTY_ROOT/crew/$SHANTY_AGENT/plate.json).
 work_item_scope = "off"
-# The ACTION surface (`yupana hook pre-bash`): "off" (record-only, default) |
-# "advise" | "enforce". `mode` stays a ceiling. Checked against the declared
+# The ACTION surface (`yupana hook pre-bash`): "off" (default) | "observe"
+# (record would-be refusals, tell nobody) | "advise" | "enforce". `mode` stays a ceiling. Checked against the declared
 # allow_targets / deny_targets below; a command whose target is not
 # unambiguous from syntax is an abstention, never a violation.
 # Optional poll-family mode, independent of the ambient ceiling; omit to inherit.

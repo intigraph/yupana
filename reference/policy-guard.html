@@ -404,6 +404,7 @@ one hook registration serves every role.</p>
 usual resolution order (project &gt; user &gt; defaults).</p>
 <pre><code class="language-toml">[yupana.policy]
 # off     — the guard is inert (default)
+# observe — record what the two scope checks would refuse; tell nobody
 # advise  — compute and report violations, but never deny
 # enforce — deny violations
 mode = "off"
@@ -450,6 +451,57 @@ with what the graph knows about where it went (which work items' commits
 touched that path before, and how each turned out). Silent whenever it cannot
 speak honestly: no plate, no scope for the item, an unreachable store, or an
 edit inside the ground. An unknown scope is UNKNOWN, not a deviation.</p>
+<h3 id="observe-collect-the-data-without-changing-the-work"><a class="header" href="#observe-collect-the-data-without-changing-the-work">Observe: collect the data without changing the work</a></h3>
+<p><code>advise</code> tells somebody. That changes how an agent works, so an advise run cannot
+measure what agents do on their own. <code>observe</code> ranks between <code>off</code> and <code>advise</code>.
+It writes a record for each edit or command that a scope check would refuse. It
+never blocks, and it writes nothing to stdout or stderr.</p>
+<pre><code class="language-toml">[yupana.policy]
+mode = "advise"                  # the other guards keep their mode
+work_item_scope = "observe"
+action_scope = "observe"
+</code></pre>
+<p>Only <code>work_item_scope</code> and <code>action_scope</code> can observe. Each one still runs at the
+lower of its own mode and <code>mode</code>.</p>
+<ul>
+<li><strong><code>mode = "observe"</code></strong> is safe. The two scope checks can record, and every other
+guard that reads <code>mode</code> behaves as <code>off</code>: policy rules, tripwires, governed
+policies, blast radius, the buffer verifier and the landing check. A landing
+then writes no certification record. The observed and derived grounds come from
+the local projection cache only, so a missing cache means no record.</li>
+<li><strong><code>poll_mode</code>, <code>private_graph_mode</code> and <code>config_drift</code></strong> accept <code>"observe"</code> and
+behave as <code>off</code>. They are separate from <code>mode</code>: <code>config_drift</code> advises by
+default, also under <code>mode = "observe"</code>.</li>
+<li><strong>A declared path scope</strong> normally follows <code>mode</code>. With
+<code>work_item_scope = "observe"</code> and <code>mode = "advise"</code>, a path outside of it is
+recorded and not reported. Under <code>mode = "enforce"</code> it is still refused, because
+starting to observe must not remove a boundary. Blast-radius ceilings always
+follow <code>mode</code>.</li>
+<li><strong>The session briefing</strong> says only that the ground is informational.</li>
+</ul>
+<p>A scope check records an edit or command only when no earlier guard already
+decided it, the same as under <code>advise</code>.</p>
+<p>One observed edit is one <code>scope</code> line in the metrics spool:</p>
+<div class="table-wrapper"><table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>result</code></td><td><code>observe</code></td></tr>
+<tr><td><code>provenance</code></td><td><code>declared</code>, <code>observed</code> or <code>derived</code>: which scope the path was outside of</td></tr>
+<tr><td><code>rule</code></td><td><code>allow_paths</code>, or <code>deny_paths:&lt;pattern&gt;</code></td></tr>
+<tr><td><code>item</code></td><td>the tracked work item, when one is known</td></tr>
+<tr><td><code>parent</code></td><td>the parent whose ground was used; <code>derived</code> only</td></tr>
+<tr><td><code>path_class</code></td><td><code>source</code>, <code>test</code>, <code>docs</code>, <code>config</code>, <code>other</code>, or <code>outside</code> the root</td></tr>
+</tbody></table>
+</div>
+<p>One observed command is one <code>action_scope</code> line with <code>result</code>, <code>provenance</code>
+(always <code>declared</code>), <code>rule</code> (<code>allow_targets</code>, or <code>deny_targets:&lt;pattern&gt;</code>),
+<code>item</code>, and the <code>class</code> and <code>target</code> of the action. Both kinds also carry <code>ts</code>,
+<code>agent</code> and <code>tenant</code>. The path itself is not in the record; see
+<code>metrics.record_paths</code>.</p>
+<p><strong>No record does not mean permitted.</strong> An edit with no applicable scope, a scope
+whose path patterns do not compile, and a command whose target is not clear from
+its syntax could not be judged. They leave no record, so do not count them as
+allowed.</p>
+<p>An older build refuses the word <code>observe</code> as a configuration error. Set the
+value back to <code>off</code> before you install one.</p>
 <h2 id="tripwires--boundaries-with-declared-effects"><a class="header" href="#tripwires--boundaries-with-declared-effects">Tripwires — boundaries with declared effects</a></h2>
 <p>A <strong>tripwire</strong> (<code>[[yupana.policy.tripwires]]</code>) is the local-config slice of the
 governance plane's <em>Binding / Gate</em> primitive: it attaches an effect to a
@@ -516,7 +568,7 @@ decode into an inert wire.</p>
 <strong>record-only by default</strong> and stays that way unless a deployment sets
 <code>[yupana.policy] action_scope</code>, which is <code>off</code> out of the box.</p>
 <pre><code class="language-toml">[yupana.policy]
-action_scope = "advise"          # off | advise | enforce; `mode` is a ceiling
+action_scope = "advise"          # off | observe | advise | enforce; `mode` is a ceiling
 
 [yupana.policy.scopes.polecat-3]
 allow_targets = ["host:build-*", "service:metrics"]
@@ -535,7 +587,8 @@ function, a script that ssh's internally, or a bare hostname with no dot. Those
 reach the check as <em>no check performed</em>. A guard that refused what it could not
 identify would refuse most of the shell, which is why the recognised set is
 deliberately small.</p>
-<p><strong>Stage <code>advise</code> first.</strong> At <code>advise</code> the violation goes to stderr and the spool
+<p><strong>Stage it first.</strong> At <a href="#observe-collect-the-data-without-changing-the-work"><code>observe</code></a>
+only the spool gets the violation. At <code>advise</code> the violation goes to stderr and the spool
 and nothing is refused; at <code>enforce</code> the command is denied. The spool's
 <code>action_scope</code> records say what would have been refused, which is what a
 deployment should read before arming the boundary.</p>
