@@ -3100,9 +3100,11 @@ unrelated literals or miss computed values. Removal-only update text passes.</p>
 <ul>
 <li>Posted data is each file operand, the value of <code>--turtle</code> or <code>--file</code>, <code>-</code>,
 a heredoc and a <code>&lt; file</code> redirect.</li>
-<li><code>--recover</code> and <code>--reconcile</code> name a journal directory. The guard reads its
-prepared request when that regular file is the only entry. Any other content
-reports <strong>NOT EVALUATED</strong>.</li>
+<li><code>--recover</code> and <code>--reconcile</code> name a journal directory. The guard reads
+its <code>body.json</code>, which holds the exact bytes that are sent. The other files in
+the directory are not posted, so the guard does not read them. A <code>body.json</code>
+that is missing, a symlink, too large or not readable reports
+<strong>NOT EVALUATED</strong>.</li>
 <li>The values of <code>--task</code>, <code>--client</code>, <code>--assert-distinct</code>, <code>--distinct-reason</code>,
 <code>--distinct-reasons</code>, <code>--directive-traceability-due-at</code>, <code>--graph</code>,
 <code>--reason-file</code> and <code>--retracted-result</code> are not posted files, so a file they
