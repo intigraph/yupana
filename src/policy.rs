@@ -22,54 +22,8 @@ use serde::{Deserialize, Serialize};
 /// How far the guard follows the call graph when sizing an edit's blast radius.
 const DEFAULT_MAX_HOPS: u32 = 5;
 
-/// What the guard does with the violations it finds.
-///
-/// This is a typed enum rather than the free-form string other config fields
-/// use: a typo in `mode` must be a loud config error, never a silently inert
-/// guard.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    /// The guard is inert. The default.
-    #[default]
-    Off,
-    /// Compute and report violations, but never deny.
-    Advise,
-    /// Deny violations.
-    Enforce,
-}
-
-impl Mode {
-    /// Whether this mode weakens enforcement relative to `other`.
-    #[must_use]
-    pub fn is_lower_than(self, other: Self) -> bool {
-        self.rank() < other.rank()
-    }
-
-    const fn rank(self) -> u8 {
-        match self {
-            Self::Off => 0,
-            Self::Advise => 1,
-            Self::Enforce => 2,
-        }
-    }
-
-    /// The lowercase name, matching the `[yupana.policy] mode` config value.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Mode::Off => "off",
-            Mode::Advise => "advise",
-            Mode::Enforce => "enforce",
-        }
-    }
-}
-
-impl std::fmt::Display for Mode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+// `Mode` lives in `policy_mode` (file-size ratchet) and keeps its old path here.
+pub use crate::policy_mode::Mode;
 
 /// The `[yupana.policy]` table.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,9 +66,11 @@ pub struct PolicyConfig {
     pub verify: bool,
     /// Observed scope fallback for tenants without an explicit scope. Stage
     /// advice first as scope grows with use. Ambient mode caps enforcement.
+    /// `observe` records what this check would refuse and tells nobody.
     pub work_item_scope: Mode,
     /// Check resolved actions against declared `allow_targets` and `deny_targets`.
-    /// Record only by default. Ambient mode caps enforcement.
+    /// Off by default. Ambient mode caps enforcement. `observe` records what
+    /// this check would refuse and tells nobody.
     pub action_scope: Mode,
     /// Representation guard for st crew, hook, and deployment configuration.
     /// Advises by default; promote to enforce only after an adjudicated soak.
@@ -153,11 +109,23 @@ impl PolicyConfig {
         self.poll_mode.unwrap_or(self.mode)
     }
 
+    /// The work-item rung in force: the lower of its own mode and `mode`.
+    #[must_use]
+    pub fn effective_work_item_scope(&self) -> Mode {
+        self.work_item_scope.capped_by(self.mode)
+    }
+
+    /// The action-scope rung in force: the lower of its own mode and `mode`.
+    #[must_use]
+    pub fn effective_action_scope(&self) -> Mode {
+        self.action_scope.capped_by(self.mode)
+    }
+
     /// The scope governing `tenant`, or `None` when the tenant is
-    /// unconstrained (no entry) or the guard is [`Mode::Off`].
+    /// unconstrained (no entry) or the guard is silent ([`Mode::is_silent`]).
     #[must_use]
     pub fn scope_for(&self, tenant: Option<&str>) -> Option<&Scope> {
-        if self.mode == Mode::Off {
+        if self.mode.is_silent() {
             return None;
         }
         self.scopes.get(tenant?)

@@ -413,6 +413,7 @@ fn explicit_policy_mode(path: &Path) -> Result<Option<crate::policy::Mode>> {
     };
     match mode {
         "off" => Ok(Some(crate::policy::Mode::Off)),
+        "observe" => Ok(Some(crate::policy::Mode::Observe)),
         "advise" => Ok(Some(crate::policy::Mode::Advise)),
         "enforce" => Ok(Some(crate::policy::Mode::Enforce)),
         _ => Err(Error::Config(format!(

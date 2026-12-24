@@ -151,7 +151,7 @@ pub(super) fn combine_advisories(
 /// Returns the DENY text only at `enforce`. At `advise` it emits the record and
 /// a stderr line and returns `None` — the same staging the path rung uses, and
 /// for the same reason: a deployment arms the boundary once it has seen what it
-/// would have refused.
+/// would have refused. At `observe` it emits the record and nothing else.
 ///
 /// Every failure path here is silence. No config, no tenant, an unresolvable
 /// target, or a scope with no target globs all mean "no check performed", which
@@ -169,11 +169,7 @@ fn scope_refusal(payload: &str, resolved: &action::Action) -> Option<String> {
     let root = input.root(&root);
     let config = crate::config::YupanaConfig::resolve(None, &root).ok()?;
 
-    let rung = if config.policy.action_scope.is_lower_than(config.policy.mode) {
-        config.policy.action_scope
-    } else {
-        config.policy.mode
-    };
+    let rung = config.policy.effective_action_scope();
     if rung == crate::policy::Mode::Off {
         return None;
     }
@@ -185,15 +181,35 @@ fn scope_refusal(payload: &str, resolved: &action::Action) -> Option<String> {
     let violation = scope.check_target(resolved.target_class.as_str(), target, &tenant)?;
 
     let denying = rung == crate::policy::Mode::Enforce;
-    crate::metrics::emit(
-        "action_scope",
-        &[
-            ("class", resolved.target_class.as_str().into()),
-            ("target", target.to_string().into()),
-            ("rule", violation.rule.clone().into()),
-            ("result", if denying { "deny" } else { "advise" }.into()),
-        ],
-    );
+    let observing = rung == crate::policy::Mode::Observe;
+    let result = match rung {
+        crate::policy::Mode::Enforce => "deny",
+        crate::policy::Mode::Observe => "observe",
+        _ => "advise",
+    };
+    let mut fields = vec![
+        ("class", resolved.target_class.as_str().into()),
+        ("target", target.to_string().into()),
+        ("rule", violation.rule.clone().into()),
+        ("result", result.into()),
+    ];
+    if observing {
+        fields.push((
+            "provenance",
+            crate::policy::ScopeProvenance::Declared.as_str().into(),
+        ));
+        // Read for this session. Null claims the field, so `emit` cannot fill
+        // it from a plate that belongs to another session.
+        fields.push((
+            "item",
+            crate::plate::current(input.session_id.as_deref())
+                .map_or(serde_json::Value::Null, Into::into),
+        ));
+    }
+    crate::metrics::emit("action_scope", &fields);
+    if observing {
+        return None;
+    }
     if !denying {
         eprintln!(
             "yupana: {} (advisory: action_scope is not \"enforce\")",

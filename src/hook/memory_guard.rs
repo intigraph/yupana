@@ -75,8 +75,7 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
             ))
         }
     };
-    if config.policy.mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty()
-    {
+    if config.policy.mode.is_silent() || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return Outcome::Allow;
     }
 

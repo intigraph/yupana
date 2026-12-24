@@ -75,6 +75,8 @@ negative value.
 | `guard` | `yupana hook pre-edit` | a Pre-Action Gate decision, one per edit |
 | `audit` | `yupana hook post-edit` | a Post-Action Auditor crossing, with `point: "PAA"` |
 | `governed` | the pre-edit guard | which governed rules spoke, by name |
+| `scope` | the pre-edit guard | an edit outside a work-item scope; `result` is `observe`, `advise`, `deny`, or `notify` for an unknown scope |
+| `action_scope` | `yupana hook pre-bash` | a command outside the declared targets; `result` is `observe`, `advise` or `deny` |
 | `fail_open` | anywhere on the guard path | the guard degraded, and why-kind |
 | `stop_invoked` | `yupana hook stop` | the stop hook ran, with its `mode` |
 | `stop_check` | `yupana hook stop` | outstanding work in the touched repositories, and which were only read; see [Stop Check](stop-check.md) |

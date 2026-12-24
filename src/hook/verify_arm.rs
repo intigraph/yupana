@@ -28,7 +28,7 @@ pub(super) fn verify_check(
     started: Instant,
 ) -> Option<Decision> {
     // Opt-in, and Mode::Off disarms the whole guard, this arm included.
-    if !config.policy.verify || config.policy.mode == Mode::Off {
+    if !config.policy.verify || config.policy.mode.is_silent() {
         return None;
     }
     // The verifier is a tree-sitter-rust pass; other languages have nothing to

@@ -72,7 +72,7 @@ pub(super) fn for_payload(input_json: &str, default_root: &Path) -> Option<Strin
 #[cfg(feature = "quipu")]
 #[must_use]
 pub(super) fn notice(rel: &str, root: &Path, config: &YupanaConfig) -> Option<String> {
-    if effective_rung(config) == Mode::Off {
+    if effective_rung(config).is_silent() {
         return None;
     }
     let item = crate::plate::current(None)?;
@@ -177,15 +177,7 @@ pub(super) fn notice(_rel: &str, _root: &Path, _config: &YupanaConfig) -> Option
 /// deployment must not be able to arm the notice by raising one knob alone.
 #[cfg_attr(not(feature = "quipu"), allow(dead_code))]
 fn effective_rung(config: &YupanaConfig) -> Mode {
-    if config
-        .policy
-        .work_item_scope
-        .is_lower_than(config.policy.mode)
-    {
-        config.policy.work_item_scope
-    } else {
-        config.policy.mode
-    }
+    config.policy.effective_work_item_scope()
 }
 
 #[cfg(all(test, feature = "quipu"))]

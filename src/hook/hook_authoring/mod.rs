@@ -196,7 +196,7 @@ fn evaluate(
     root: &Path,
     command: Option<&str>,
 ) -> Outcome {
-    let Some(policy) = policies.first().filter(|_| mode != Mode::Off) else {
+    let Some(policy) = policies.first().filter(|_| !mode.is_silent()) else {
         return Outcome::Allow;
     };
     let mut messages = Vec::new();
@@ -226,8 +226,7 @@ pub(super) fn check(
     root: &Path,
     command: Option<&str>,
 ) -> Outcome {
-    if config.policy.mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty()
-    {
+    if config.policy.mode.is_silent() || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return Outcome::Allow;
     }
     if command.is_none()

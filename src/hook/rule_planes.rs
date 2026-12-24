@@ -16,7 +16,7 @@ use super::*;
 /// touched region" discipline the blast-radius path uses.
 pub(super) fn rule_check(config: &YupanaConfig, input: &HookInput, rel: &str) -> Option<Decision> {
     // Mode::Off disarms the whole guard, rules included.
-    if config.policy.mode == Mode::Off {
+    if config.policy.mode.is_silent() {
         return None;
     }
     let rules = &config.policy.rules;
@@ -187,8 +187,7 @@ pub(super) fn governed_check(
     // the fn — and the module — are both `cfg(feature = "quipu")`.
     use super::text_plane_mod::text_plane;
 
-    if config.policy.mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty()
-    {
+    if config.policy.mode.is_silent() || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return None;
     }
     let introduced = introduced_text(input)?;
@@ -454,15 +453,7 @@ pub(super) fn governed_check(
         "governed",
         &[
             ("rules", rule_names.into()),
-            (
-                "mode",
-                match config.policy.mode {
-                    Mode::Off => "off",
-                    Mode::Advise => "advise",
-                    Mode::Enforce => "enforce",
-                }
-                .into(),
-            ),
+            ("mode", config.policy.mode.as_str().into()),
             ("structural", (structural_violations.len() as u64).into()),
             ("blocking", any_blocking.into()),
             ("exposure", exposure_label.into()),

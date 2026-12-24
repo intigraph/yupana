@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::constraint::ConstraintClass;
+use crate::policy::Mode;
 use crate::rules::MatchType;
 
 /// A repo root. Throttles are scoped by it, so tests must not share one with

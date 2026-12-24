@@ -120,7 +120,7 @@ impl PollPolicy {
     #[must_use]
     pub fn blocks(&self, mode: Mode) -> bool {
         let mode = match (mode, self.tier) {
-            (Mode::Off, _) => Mode::Off,
+            (Mode::Off | Mode::Observe, _) => Mode::Off,
             (_, Some(TextTier::Block)) => Mode::Enforce,
             (_, Some(TextTier::Warn)) => Mode::Advise,
             (mode, None) => mode,
