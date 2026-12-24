@@ -265,6 +265,11 @@ fn guard_inner(
         .into();
     }
 
+    // `work_item_scope = "observe"`: a record, and no advice.
+    if scope_observe::declared(&config, &input, scope, tenant, &rel, scope_plane.as_ref()) {
+        return Outcome::Allow.into();
+    }
+
     // 1. Path scope — cheap, no graph needed, so it runs even under a blown
     //    deadline. This is the check that must never be skipped.
     if let Some(violation) = scope.check_path(&rel, tenant) {
@@ -454,6 +459,8 @@ use pre_edit_util::{decide, fail_open, introduced_text};
 mod rule_planes;
 #[path = "scope_arm.rs"]
 mod scope_arm;
+#[path = "scope_observe.rs"]
+mod scope_observe;
 #[path = "text_plane.rs"]
 mod text_plane_mod;
 #[path = "tripwire_arm.rs"]

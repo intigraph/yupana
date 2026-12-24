@@ -5,7 +5,7 @@ tuples, spool stamping) and the ladder's bottom rung are live: the pre-edit
 guard falls back from the declared scope table to an **observed** scope
 projected from the graph's commit-provenance chain (`src/hook/scope_arm.rs`,
 `src/project_scope.rs`), staged by `[yupana.policy] work_item_scope =
-off|advise|enforce` with the ambient mode as ceiling, and, once that rung is
+off|observe|advise|enforce` with the ambient mode as ceiling, and, once that rung is
 armed, an identified tenant with unknown scope gets an advisory instead of a
 silent allow. The advisory is produced on every edit, and the shared delivery
 boundary shows it once per session while its cause stays the same
@@ -64,6 +64,10 @@ The boundary cases:
   ambient `mode = "off"`), every ground below declared returns a silent Allow.
   That includes unknown. Fixtures: `scope_arm_test.rs::the_rung_is_OFF_by_default_preserving_the_pre_ladder_contract`
   and `::mode_off_is_inert`.
+- **Observe.** When the rung is `observe`, every ground returns a silent Allow. A
+  path outside a declared, observed or parent-only ground writes one `scope`
+  record with `result = "observe"`. Unknown ground writes nothing. A declared
+  ground under ambient `enforce` still denies. Fixtures: `tests/scope_observe.rs`.
 - **No tenant id.** A caller with no tenant id that has no item ground gets a
   silent Allow, because that is the ordinary single-operator case. Fixture:
   `scope_arm_test.rs::an_unidentified_caller_stays_silent`.

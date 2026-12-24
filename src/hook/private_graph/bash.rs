@@ -45,7 +45,7 @@ fn basename(path: &str) -> &str {
 }
 
 pub(super) fn evaluate(command: &str, root: &Path, rules: &[PrivatePolicy], mode: Mode) -> Outcome {
-    if mode == Mode::Off || rules.is_empty() {
+    if mode.is_silent() || rules.is_empty() {
         return Outcome::Allow;
     }
     let parsed = crate::shell_command::parse(command);

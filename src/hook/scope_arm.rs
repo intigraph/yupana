@@ -54,16 +54,10 @@ pub(super) fn ladder_fallback(
     // tenant with no declared scope stays silently unconstrained — so a
     // deployment arms both the observed rung AND the unknown-scope advisory
     // deliberately.
-    let rung = if config
-        .policy
-        .work_item_scope
-        .is_lower_than(config.policy.mode)
-    {
-        config.policy.work_item_scope
-    } else {
-        config.policy.mode
-    };
-    if rung == Mode::Off {
+    let rung = config.policy.effective_work_item_scope();
+    if rung.is_silent() {
+        // `observe` leaves before any branch that builds a message.
+        super::scope_observe::ladder(config, tenant, rel, item, plane);
         return Outcome::Allow.into();
     }
 

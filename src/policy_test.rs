@@ -176,3 +176,19 @@ fn status_without_a_tenant_configures_no_scope() {
     // No tenant means nothing to enforce against — flagged under enforce.
     assert!(status.enforcing_without_scope);
 }
+
+#[test]
+fn observe_ranks_between_off_and_advise_and_is_silent() {
+    let order = [Mode::Off, Mode::Observe, Mode::Advise, Mode::Enforce];
+    for (i, low) in order.iter().enumerate() {
+        for (j, high) in order.iter().enumerate() {
+            assert_eq!(low.is_lower_than(*high), i < j, "{low} < {high}");
+            assert_eq!(low.capped_by(*high), order[i.min(j)]);
+        }
+        assert_eq!(low.is_silent(), i < 2, "{low}");
+        let parsed: std::collections::BTreeMap<String, Mode> =
+            toml::from_str(&format!("mode = \"{low}\"")).unwrap();
+        assert_eq!(parsed["mode"], *low);
+    }
+    assert!(!crate::constraint::ConstraintClass::Hard.blocks(Mode::Observe));
+}

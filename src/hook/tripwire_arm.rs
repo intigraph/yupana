@@ -38,7 +38,7 @@ pub(super) fn tripwire_check(
     rel: &str,
 ) -> Option<Decision> {
     // Mode::Off disarms the whole guard, wires included.
-    if config.policy.mode == Mode::Off {
+    if config.policy.mode.is_silent() {
         return None;
     }
     let wires = &config.policy.tripwires;

@@ -25,8 +25,6 @@ use super::landing_decision::{decide, Decision, LandingRequest};
 #[cfg(feature = "quipu")]
 use crate::landing::{Landing, RefTarget, RepoRef};
 #[cfg(feature = "quipu")]
-use crate::policy::Mode;
-#[cfg(feature = "quipu")]
 use crate::project_landing::LandingAuthority;
 
 #[cfg(not(feature = "quipu"))]
@@ -65,8 +63,7 @@ fn check_landing(payload: &str, landing: &Landing) -> Outcome {
             ))
         }
     };
-    if config.policy.mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty()
-    {
+    if config.policy.mode.is_silent() || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return Outcome::Allow;
     }
 

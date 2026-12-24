@@ -22,7 +22,7 @@ pub(super) fn check(
     rel: &str,
 ) -> Option<Outcome> {
     let mode = config.policy.config_drift;
-    if mode == Mode::Off || !is_st_config(file, rel) {
+    if mode.is_silent() || !is_st_config(file, rel) {
         return None;
     }
     let key = canonical_path(file, rel);
