@@ -29,6 +29,8 @@ fn change_directory(command: &Command, directory: &str, path: PathWord) -> Comma
     Command {
         #[cfg(feature = "quipu")]
         heredoc: None,
+        #[cfg(feature = "quipu")]
+        input: super::Input::default(),
         text: command.text.clone(),
         words: vec!["cd".into(), directory.into()],
         paths: vec![PathWord::literal("cd"), path],

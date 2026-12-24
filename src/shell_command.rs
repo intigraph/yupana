@@ -14,6 +14,8 @@ pub(crate) struct Command {
     pub paths: Vec<PathWord>,
     #[cfg(feature = "quipu")]
     pub heredoc: Option<String>,
+    #[cfg(feature = "quipu")]
+    pub input: Input,
     pub dynamic_words: Vec<String>,
     /// Nested execution environments; directory changes do not escape them.
     pub scope: Vec<usize>,
@@ -192,6 +194,8 @@ fn visit<'t>(node: Node<'t>, bytes: &[u8], scope: &[usize], at: Position<'t>, re
         let command = Command {
             #[cfg(feature = "quipu")]
             heredoc,
+            #[cfg(feature = "quipu")]
+            input: input::read(node, at.redirected, bytes),
             text: node.utf8_text(bytes).unwrap_or_default().to_string(),
             words,
             paths,
@@ -305,6 +309,12 @@ mod tests;
 #[path = "shell_command_paths.rs"]
 mod paths;
 pub(crate) use paths::PathWord;
+
+#[cfg(feature = "quipu")]
+#[path = "shell_command_input.rs"]
+mod input;
+#[cfg(feature = "quipu")]
+use input::Input;
 
 #[path = "shell_command_wrappers.rs"]
 mod wrappers;

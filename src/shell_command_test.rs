@@ -168,3 +168,34 @@ fn a_long_chain_is_read_whole_and_deep_nesting_does_not_overflow() {
     assert!(deep.incomplete && deep.partial);
     assert_eq!(deep.commands.last().unwrap().words, ["git", "push"]);
 }
+
+#[cfg(feature = "quipu")]
+#[test]
+fn a_redirected_input_and_the_words_after_it_belong_to_the_command() {
+    for (source, file, late) in [
+        ("load < a.json", Some("a.json"), vec![]),
+        ("load --x y < 'a b' | tail -3", Some("a b"), vec![]),
+        ("ok && load - < a.json", Some("a.json"), vec![]),
+        ("load < a.json --x y", Some("a.json"), vec!["--x", "y"]),
+        ("load > log --x y", None, vec!["--x", "y"]),
+        ("load 3< a.json 2>&1", None, vec![]),
+        ("load < a.json < b.json", Some("b.json"), vec![]),
+        ("load - <<'E' --x y\nbody\nE", None, vec!["--x", "y"]),
+    ] {
+        let parsed = parse(source);
+        let command = parsed
+            .commands
+            .iter()
+            .find(|command| command.words[0] == "load")
+            .unwrap();
+        let input = &command.input;
+        let read = input.file.as_ref().and_then(|path| path.text(None));
+        assert_eq!(read.as_deref(), file, "{source}");
+        let words: Vec<_> = input.late_words.iter().map(|(w, _)| w.as_str()).collect();
+        assert_eq!(words, late, "{source}");
+    }
+    let parsed = parse("load < $FILE --x \"$Y\"");
+    let input = &parsed.commands[0].input;
+    assert!(!input.file.as_ref().unwrap().is_known());
+    assert_eq!(input.late_words[1], ("$Y".to_string(), true));
+}

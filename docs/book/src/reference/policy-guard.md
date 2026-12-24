@@ -804,6 +804,26 @@ writes with `--server`. Local `--db` commands pass. For Python heredocs,
 origin, write path and private name in the same program. It can associate
 unrelated literals or miss computed values. Removal-only update text passes.
 
+For the ingest script, the guard separates posted data from option values:
+
+- Posted data is each file operand, the value of `--turtle` or `--file`, `-`,
+  a heredoc and a `< file` redirect.
+- `--recover` and `--reconcile` name a journal directory. The guard reads its
+  prepared request when that regular file is the only entry. Any other content
+  reports **NOT EVALUATED**.
+- The values of `--task`, `--client`, `--assert-distinct`, `--distinct-reason`,
+  `--distinct-reasons`, `--directive-traceability-due-at`, `--graph`,
+  `--reason-file` and `--retracted-result` are not posted files, so a file they
+  name is not read. A private name in the value itself is a finding.
+- An unknown option can be a switch before a posted file, or it can take a
+  value. If the next word is a regular file, the guard reads it as posted data.
+  If it is not a file, the guard checks its text only, and reports
+  **NOT EVALUATED** unless it could read other posted data in the command.
+- `--help`, `--version` and `--survey-conventions` post nothing and pass.
+
+A variable in any of these words is an unresolved payload. A private name found
+in one part is reported ahead of another part that cannot be read.
+
 Unresolved destinations and curl configuration files report **NOT EVALUATED**.
 A variable in a header or payload for a known unrelated host stays quiet.
 A variable payload or missing body on an explicit posting method at a

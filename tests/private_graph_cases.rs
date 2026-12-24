@@ -364,6 +364,7 @@ fn remote_cli() {
         "qp --server http://quipu.example update 'LOAD <urn:s> INTO GRAPH <urn:example:private:x>'",
     ],&[
         "qp --db local knot body",
+        "qp --server http://quipu.example knot < body --db local",
         "quipu --server http://localhost episode body",
         "qp --server http://quipu.example query urn:example:private:x",
         "quipu --server http://quipu.example update 'DROP GRAPH <urn:example:private:x>'",
@@ -451,4 +452,247 @@ fn mcp_evidence_reads_its_own_receipt() {
     assert!(result.status.success());
     let timestamp = String::from_utf8(result.stdout).unwrap();
     assert!(timestamp.trim().parse::<u64>().unwrap() > 0);
+}
+
+/// Files for the ingest script cases. `private.json` escapes its name, so only
+/// a reading of the JSON on its own finds it.
+fn ingest_files() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let private = r#"{"graph":"urn\u003aexample:private:x"}"#;
+    for (name, body) in [
+        ("shared", r#"{"graph":"urn:public"}"#),
+        ("private", private),
+    ] {
+        std::fs::write(root.join(format!("{name}.json")), body).unwrap();
+        std::fs::create_dir(root.join(format!("{name}-journal"))).unwrap();
+        std::fs::write(root.join(format!("{name}-journal/request")), body).unwrap();
+    }
+    dir
+}
+
+fn not_evaluated(root: &std::path::Path, command: &str, reason: &str) {
+    let args = json!({"command":command});
+    for mode in ["advise", "enforce"] {
+        let output = hook(root, mode, &rules(), "Bash", &args);
+        assert!(
+            output.contains(&format!("NOT EVALUATED ({reason})")),
+            "{command}: {output}"
+        );
+        assert_eq!(output.contains("permissionDecision"), mode == "enforce");
+        assert!(!hook(root, mode, &json!([]), "Bash", &args).contains("permissionDecision"));
+    }
+}
+
+/// Each form with a clean file, then with a private one.
+#[test]
+fn ingest_forms() {
+    let dir = ingest_files();
+    let root = dir.path();
+    for form in [
+        "ingest-episode.py FILE.json",
+        "ingest-episode.py FILE.json --task item-1",
+        "ingest-episode.py --task item-1 FILE.json",
+        "ingest-episode.py --task=item-1 FILE.json",
+        "ingest-episode.py FILE.json --client session-capture",
+        "ingest-episode.py FILE.json --assert-distinct sample-name",
+        "ingest-episode.py FILE.json --distinct-reason 'two words'",
+        "ingest-episode.py FILE.json --distinct-reasons reasons.json",
+        "ingest-episode.py FILE.json --directive-traceability-due-at 2030-01-01",
+        "ingest-episode.py FILE.json --graph urn:public",
+        "ingest-episode.py FILE.json --reason-file reason.txt",
+        "ingest-episode.py FILE.json --retracted-result absent.json",
+        "ingest-episode.py FILE.json --task item-1 2>&1 | tail -3",
+        "python3 /bin/ingest-episode.py FILE.json --task item-1 --client capture",
+        "graph-extract ingest-episode.py FILE.json --task item-1",
+        "graph-extract FILE.json --task item-1",
+        "ingest-episode.py --turtle FILE.json --task item-1",
+        "ingest-episode.py --turtle=FILE.json --task item-1",
+        "ingest-episode.py --task item-1 -- FILE.json",
+        "ingest-episode.py --recover FILE-journal",
+        "ingest-episode.py --reconcile FILE-journal --task item-1",
+        // Unknown options: a file is read, another word is not reported.
+        "ingest-episode.py --later-switch FILE.json",
+        "ingest-episode.py --later-option=FILE.json",
+        "ingest-episode.py FILE.json --later-option word",
+        "ingest-episode.py --later-option word FILE.json",
+        "ingest-episode.py --later-option word --later-switch FILE.json",
+        // Standard input.
+        "ingest-episode.py < FILE.json",
+        "ingest-episode.py - --task item-1 < FILE.json",
+        "ingest-episode.py --turtle - < FILE.json | tail -3",
+        "ingest-episode.py < FILE.json --task item-1",
+        "ingest-episode.py > log FILE.json --task item-1",
+        "ingest-episode.py FILE.json --task item-1 < /dev/null",
+        "echo ok && ingest-episode.py --turtle - < FILE.json",
+        "qp --server http://quipu.example knot < FILE.json",
+    ] {
+        let clean = json!({"command":form.replace("FILE", "shared")});
+        case(root, "Bash", &clean, false);
+        assert!(hook(root, "advise", &rules(), "Bash", &clean).is_empty());
+        let private = json!({"command":form.replace("FILE", "private")});
+        case(root, "Bash", &private, true);
+        let advice = hook(root, "advise", &rules(), "Bash", &private);
+        assert!(
+            advice.contains("Use local storage")
+                && !advice.contains("NOT EVALUATED")
+                && !advice.contains("permissionDecision"),
+            "{form}: {advice}"
+        );
+    }
+    for (name, private) in [("urn:public", false), ("urn:example:private:x", true)] {
+        let command = format!("ingest-episode.py --turtle - --task item-1 <<'END'\n{name}\nEND");
+        case(root, "Bash", &json!({"command":command}), private);
+    }
+}
+
+#[test]
+fn ingest_option_values() {
+    let dir = ingest_files();
+    let root = dir.path();
+    for option in [
+        "--task",
+        "--client",
+        "--assert-distinct",
+        "--distinct-reason",
+        "--distinct-reasons",
+        "--directive-traceability-due-at",
+        "--graph",
+        "--reason-file",
+        "--retracted-result",
+        "--later-option",
+    ] {
+        for command in [
+            format!("ingest-episode.py shared.json {option} urn:example:private:x"),
+            format!("ingest-episode.py {option}=urn:example:private:x shared.json"),
+            format!("ingest-episode.py shared.json {option} 'about urn:example:private:x'"),
+        ] {
+            case(root, "Bash", &json!({"command":command}), true);
+        }
+    }
+    // The value of a known option is not posted, even when it names a file.
+    let command = "ingest-episode.py shared.json --reason-file private.json";
+    case(root, "Bash", &json!({"command":command}), false);
+    // A finding is reported ahead of a file that cannot be read.
+    let command = "ingest-episode.py absent.json --graph urn:example:private:x";
+    case(root, "Bash", &json!({"command":command}), true);
+}
+
+#[test]
+fn ingest_posts_nothing() {
+    let dir = ingest_files();
+    for command in [
+        "ingest-episode.py --help",
+        "ingest-episode.py --version",
+        "ingest-episode.py --survey-conventions",
+        "ingest-episode.py --survey-conventions --task item-1",
+        "ingest-episode.py absent.json --help",
+        "graph-extract --help | head -20",
+    ] {
+        case(dir.path(), "Bash", &json!({"command":command}), false);
+    }
+    // After `--`, or as the value of an option, the word is not that option.
+    for command in [
+        "ingest-episode.py -- private.json --help",
+        "ingest-episode.py private.json --distinct-reason --help",
+    ] {
+        case(dir.path(), "Bash", &json!({"command":command}), true);
+    }
+}
+
+#[test]
+fn ingest_uncertainty() {
+    let dir = ingest_files();
+    let root = dir.path();
+    std::fs::write(root.join("large.json"), vec![b' '; 1_048_577]).unwrap();
+    std::fs::create_dir(root.join("empty-journal")).unwrap();
+    std::fs::create_dir_all(root.join("nested-journal/request")).unwrap();
+    std::fs::create_dir(root.join("two-journal")).unwrap();
+    std::fs::write(root.join("two-journal/one"), "{}").unwrap();
+    std::fs::write(root.join("two-journal/two"), "{}").unwrap();
+    std::fs::create_dir(root.join("large-journal")).unwrap();
+    std::fs::write(root.join("large-journal/request"), vec![b' '; 1_048_577]).unwrap();
+    for (command, reason) in [
+        (
+            "ingest-episode.py absent.json --task item-1",
+            "unreadable posted file",
+        ),
+        (
+            "ingest-episode.py shared.json absent.json",
+            "unreadable posted file",
+        ),
+        (
+            "ingest-episode.py --turtle absent.ttl",
+            "unreadable posted file",
+        ),
+        (
+            "ingest-episode.py --later-option word",
+            "unreadable posted file",
+        ),
+        (
+            "ingest-episode.py --later-switch absent.json --task item-1",
+            "unreadable posted file",
+        ),
+        (
+            "ingest-episode.py --later-switch absent.json < /dev/null",
+            "unreadable posted file",
+        ),
+        (
+            "ingest-episode.py shared.json --later-option large.json",
+            "1 MiB file limit exceeded",
+        ),
+        (
+            "ingest-episode.py - < large.json",
+            "1 MiB file limit exceeded",
+        ),
+        ("ingest-episode.py < absent.json", "unreadable posted file"),
+        ("cat shared.json | ingest-episode.py -", "unreadable stdin"),
+        (
+            "ingest-episode.py $FILE --task item-1",
+            "unresolved payload",
+        ),
+        (
+            "ingest-episode.py \"$DIR/shared.json\" --task item-1",
+            "unresolved payload",
+        ),
+        (
+            "ingest-episode.py --turtle $FILE --task item-1",
+            "unresolved payload",
+        ),
+        (
+            "ingest-episode.py shared.json --graph $GRAPH",
+            "unresolved payload",
+        ),
+        ("ingest-episode.py --turtle - < $FILE", "unresolved payload"),
+        (
+            "ingest-episode.py < shared.json --graph $GRAPH",
+            "unresolved payload",
+        ),
+        (
+            "ingest-episode.py --recover empty-journal",
+            "unreadable journal",
+        ),
+        (
+            "ingest-episode.py --recover two-journal",
+            "unreadable journal",
+        ),
+        (
+            "ingest-episode.py --recover nested-journal",
+            "unreadable journal",
+        ),
+        (
+            "ingest-episode.py --reconcile absent-journal",
+            "unreadable journal",
+        ),
+        (
+            "ingest-episode.py --reconcile large-journal",
+            "1 MiB file limit exceeded",
+        ),
+        (
+            "ingest-episode.py shared.json --task",
+            "missing option value",
+        ),
+    ] {
+        not_evaluated(root, command, reason);
+    }
 }
