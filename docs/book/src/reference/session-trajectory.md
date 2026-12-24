@@ -246,5 +246,5 @@ several such landings writes one line, for the first of them.
 | `item_source`, `item_revision`, `plate_at` | Plate publisher fields, as above |
 
 The line is written only where the landing policy is evaluated: policy mode is
-not `off`, Quipu is configured, and the command's repository resolves. A failed
-write is dropped and never affects the command.
+`advise` or `enforce`, Quipu is configured, and the command's repository
+resolves. A failed write is dropped and never affects the command.
