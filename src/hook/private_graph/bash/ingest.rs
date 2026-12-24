@@ -34,7 +34,7 @@ enum Value {
     Text,
     /// The posted file, or `-` for standard input.
     Data,
-    /// A directory that holds a prepared request.
+    /// A directory whose `body.json` is posted.
     Journal,
 }
 
@@ -147,20 +147,15 @@ pub(super) fn script(
     Some(posted)
 }
 
-/// The path of the prepared request in a journal: its only entry, a regular
-/// file. With any other content, which bytes are sent is not visible here.
+/// The path of the posted bytes in a journal: `body.json`, a regular file and
+/// not a symlink. The other entries are not posted, so they are not looked at.
 fn journal(root: &Path, directory: &str) -> Payload {
     let bad = "unreadable journal";
-    let directory = Path::new(directory);
-    let mut entries = std::fs::read_dir(root.join(directory)).map_err(|_| bad)?;
-    let (Some(Ok(only)), None) = (entries.next(), entries.next()) else {
-        return Err(bad);
-    };
-    if !only.file_type().is_ok_and(|kind| kind.is_file()) {
+    let path = Path::new(directory).join("body.json");
+    if !std::fs::symlink_metadata(root.join(&path)).is_ok_and(|entry| entry.is_file()) {
         return Err(bad);
     }
-    let path = directory.join(only.file_name()).into_os_string();
-    path.into_string().map_err(|_| bad)
+    path.into_os_string().into_string().map_err(|_| bad)
 }
 
 /// The payload of the remote command line client.

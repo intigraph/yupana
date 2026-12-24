@@ -454,6 +454,24 @@ fn mcp_evidence_reads_its_own_receipt() {
     assert!(timestamp.trim().parse::<u64>().unwrap() > 0);
 }
 
+/// A journal directory with every file that the ingest script can leave there.
+fn journal(root: &std::path::Path, name: &str, body: &str, event: &str) {
+    let directory = root.join(name);
+    std::fs::create_dir(&directory).unwrap();
+    for (file, content) in [
+        ("body.json", body),
+        ("request.json", "{}"),
+        ("lock", ""),
+        ("event-0000.json", event),
+        ("event-0001.json", "{}"),
+        ("reason.txt", "sample reason"),
+        ("retracted-result.json", "{}"),
+        ("distinct-reasons.json", "{}"),
+    ] {
+        std::fs::write(directory.join(file), content).unwrap();
+    }
+}
+
 /// Files for the ingest script cases. `private.json` escapes its name, so only
 /// a reading of the JSON on its own finds it.
 fn ingest_files() -> tempfile::TempDir {
@@ -465,8 +483,7 @@ fn ingest_files() -> tempfile::TempDir {
         ("private", private),
     ] {
         std::fs::write(root.join(format!("{name}.json")), body).unwrap();
-        std::fs::create_dir(root.join(format!("{name}-journal"))).unwrap();
-        std::fs::write(root.join(format!("{name}-journal/request")), body).unwrap();
+        journal(root, &format!("{name}-journal"), body, "{}");
     }
     dir
 }
@@ -546,6 +563,27 @@ fn ingest_forms() {
     }
 }
 
+/// Only `body.json` is posted. A private name in another file is no finding,
+/// and that file does not stand in for a missing body.
+#[test]
+fn ingest_journal_other_files() {
+    let dir = ingest_files();
+    let root = dir.path();
+    let private = "urn:example:private:x";
+    journal(root, "event-journal", "{}", private);
+    journal(root, "bodiless-journal", "{}", private);
+    std::fs::remove_file(root.join("bodiless-journal/body.json")).unwrap();
+    for option in ["--recover", "--reconcile"] {
+        let command = format!("ingest-episode.py {option} event-journal");
+        for mode in ["advise", "enforce"] {
+            let output = hook(root, mode, &rules(), "Bash", &json!({"command":command}));
+            assert!(output.is_empty(), "{mode} {command}: {output}");
+        }
+        let command = format!("ingest-episode.py {option} bodiless-journal");
+        not_evaluated(root, &command, "unreadable journal");
+    }
+}
+
 #[test]
 fn ingest_option_values() {
     let dir = ingest_files();
@@ -606,12 +644,15 @@ fn ingest_uncertainty() {
     let root = dir.path();
     std::fs::write(root.join("large.json"), vec![b' '; 1_048_577]).unwrap();
     std::fs::create_dir(root.join("empty-journal")).unwrap();
-    std::fs::create_dir_all(root.join("nested-journal/request")).unwrap();
-    std::fs::create_dir(root.join("two-journal")).unwrap();
-    std::fs::write(root.join("two-journal/one"), "{}").unwrap();
-    std::fs::write(root.join("two-journal/two"), "{}").unwrap();
-    std::fs::create_dir(root.join("large-journal")).unwrap();
-    std::fs::write(root.join("large-journal/request"), vec![b' '; 1_048_577]).unwrap();
+    std::fs::create_dir_all(root.join("nested-journal/body.json")).unwrap();
+    // The target is a clean, readable file: only the link is the fault.
+    std::fs::create_dir(root.join("linked-journal")).unwrap();
+    std::os::unix::fs::symlink(
+        root.join("shared.json"),
+        root.join("linked-journal/body.json"),
+    )
+    .unwrap();
+    journal(root, "large-journal", &" ".repeat(1_048_577), "{}");
     for (command, reason) in [
         (
             "ingest-episode.py absent.json --task item-1",
@@ -673,7 +714,7 @@ fn ingest_uncertainty() {
             "unreadable journal",
         ),
         (
-            "ingest-episode.py --recover two-journal",
+            "ingest-episode.py --recover linked-journal",
             "unreadable journal",
         ),
         (
