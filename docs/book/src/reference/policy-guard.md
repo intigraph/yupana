@@ -808,9 +808,11 @@ For the ingest script, the guard separates posted data from option values:
 
 - Posted data is each file operand, the value of `--turtle` or `--file`, `-`,
   a heredoc and a `< file` redirect.
-- `--recover` and `--reconcile` name a journal directory. The guard reads its
-  prepared request when that regular file is the only entry. Any other content
-  reports **NOT EVALUATED**.
+- `--recover` and `--reconcile` name a journal directory. The guard reads
+  its `body.json`, which holds the exact bytes that are sent. The other files in
+  the directory are not posted, so the guard does not read them. A `body.json`
+  that is missing, a symlink, too large or not readable reports
+  **NOT EVALUATED**.
 - The values of `--task`, `--client`, `--assert-distinct`, `--distinct-reason`,
   `--distinct-reasons`, `--directive-traceability-due-at`, `--graph`,
   `--reason-file` and `--retracted-result` are not posted files, so a file they
