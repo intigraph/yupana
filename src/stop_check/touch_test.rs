@@ -99,6 +99,29 @@ fn parallel_calls_do_not_lose_each_others_repositories() {
 }
 
 #[test]
+fn a_session_does_not_wait_for_another_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let _held = lock(&side_file(dir.path(), "a", "lock"), Duration::ZERO).unwrap();
+    let work = call([PathBuf::from("/r")], 1);
+    add_within(dir.path(), "b", &work, Duration::ZERO).unwrap();
+    assert!(!load(dir.path(), "b").unwrap().unwrap().missed);
+}
+
+#[test]
+fn a_call_that_cannot_be_recorded_leaves_a_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    add(dir.path(), "s", &call([PathBuf::from("/r/1")], 1)).unwrap();
+    let held = lock(&side_file(dir.path(), "s", "lock"), Duration::ZERO).unwrap();
+    let error = add(dir.path(), "s", &call([PathBuf::from("/r/2")], 1)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    drop(held);
+    // A later success does not say what the lost call reached.
+    add(dir.path(), "s", &call([PathBuf::from("/r/3")], 1)).unwrap();
+    let known = load(dir.path(), "s").unwrap().unwrap();
+    assert_eq!((known.repositories.len(), known.missed), (2, true));
+}
+
+#[test]
 fn the_list_is_bounded_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let roots = (0..=MAX_REPOS).map(|i| PathBuf::from(format!("/r/{i}")));
@@ -141,6 +164,7 @@ fn old_session_files_go_and_live_ones_stay() {
     write_report(dir.path(), "live", &json!({})).unwrap();
     add(dir.path(), "new", &nothing).unwrap();
     assert!(load(dir.path(), "old").unwrap().is_none());
+    assert!(!side_file(dir.path(), "old", "lock").exists());
     assert!(load(dir.path(), "live").unwrap().is_some());
 }
 

@@ -259,12 +259,16 @@ pub(super) fn build(
         .collect();
     let mut verdict = strongest(repositories.iter());
     let mut reason = None;
+    if known.missed {
+        notes.push("a tool call could not be recorded; a repository may be missing".into());
+        reason = Some("touch_record_incomplete");
+    }
     if known.truncated {
         notes.push("too many repositories touched; some were not recorded".into());
         reason = Some("touch_record_truncated");
-        if verdict == Verdict::Clean {
-            verdict = Verdict::Unknown;
-        }
+    }
+    if reason.is_some() && verdict == Verdict::Clean {
+        verdict = Verdict::Unknown;
     }
     Report {
         at_ms: now_ms(),

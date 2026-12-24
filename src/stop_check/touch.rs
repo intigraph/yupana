@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,6 +28,9 @@ const MAX_SCAN: usize = 1024;
 /// Calls remembered as counted, so that the hooks before and after one call do
 /// not count its unresolved paths twice.
 const MAX_COUNTED: usize = 64;
+/// How long a call waits for the other calls of its own session. Reached only
+/// when the disk is very slow or a lock holder hangs.
+const LOCK_LIMIT: Duration = Duration::from_secs(3);
 
 /// One touched repository.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -60,6 +63,10 @@ pub(super) struct Session {
     pub repositories: Vec<Touched>,
     /// The bound was reached, so the list is known to be incomplete.
     pub truncated: bool,
+    /// A call could not be recorded, so a repository may be missing here. Kept
+    /// in a file of its own, because the call had no access to this one.
+    #[serde(skip)]
+    pub missed: bool,
     /// Paths in shell commands that were not guessed.
     pub unresolved_paths: u64,
     /// The latest calls counted in `unresolved_paths`.
@@ -247,10 +254,19 @@ fn session_path(dir: &Path, session: &str) -> PathBuf {
     dir.join(format!("{}.json", file_stem(session)))
 }
 
+/// A file beside the session file, removed together with it.
+fn side_file(dir: &Path, session: &str, extension: &str) -> PathBuf {
+    session_path(dir, session).with_extension(extension)
+}
+
 /// The session's record. `Ok(None)` means nothing was ever recorded.
 pub(super) fn load(dir: &Path, session: &str) -> io::Result<Option<Session>> {
     match fs::read(session_path(dir, session)) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Ok(bytes) => {
+            let mut known: Session = serde_json::from_slice(&bytes)?;
+            known.missed = side_file(dir, session, "missed").exists();
+            Ok(Some(known))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -258,8 +274,15 @@ pub(super) fn load(dir: &Path, session: &str) -> io::Result<Option<Session>> {
 
 /// Add one call. The file is written even when it reached no repository, so
 /// the stop can tell "worked outside any repository" from "nothing was ever
-/// recorded".
+/// recorded". A call that cannot be added leaves a mark, so the stop does not
+/// take the list for complete.
 fn add(dir: &Path, session: &str, call: &Call) -> io::Result<()> {
+    add_within(dir, session, call, LOCK_LIMIT).inspect_err(|_| {
+        let _ = File::create(side_file(dir, session, "missed"));
+    })
+}
+
+fn add_within(dir: &Path, session: &str, call: &Call, limit: Duration) -> io::Result<()> {
     // The common case: nothing new, so no lock and no write.
     if let Ok(Some(known)) = load(dir, session) {
         if known.covers(call) {
@@ -267,7 +290,7 @@ fn add(dir: &Path, session: &str, call: &Call) -> io::Result<()> {
         }
     }
     create_private_dir(dir)?;
-    let _lock = lock(dir)?;
+    let _lock = lock(&side_file(dir, session, "lock"), limit)?;
     // An unreadable file is an error, not an empty one: rewriting it would
     // forget repositories the session did touch.
     let mut known = load(dir, session)?.unwrap_or_else(|| {
@@ -339,6 +362,9 @@ fn prune(dir: &Path) {
     let cutoff = now_ms().saturating_sub(u64::try_from(MAX_AGE.as_millis()).unwrap_or(0));
     for (path, modified) in session_files(dir) {
         if modified < cutoff {
+            for extension in ["lock", "missed"] {
+                let _ = fs::remove_file(path.with_extension(extension));
+            }
             let _ = fs::remove_file(path);
         }
     }
@@ -374,20 +400,21 @@ impl Drop for Lock {
     }
 }
 
-/// Parallel tool calls add to one file, so the read-modify-write is locked.
-/// Bounded: a tool call never waits more than half a second for bookkeeping.
-fn lock(dir: &Path) -> io::Result<Lock> {
-    let file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join(".lock"))?;
-    for _ in 0..250 {
+/// Parallel tool calls of one session add to one file, so the read-modify-write
+/// is locked. Other sessions have their own lock. The wait has a limit, because
+/// bookkeeping must not hold up a tool call for long.
+fn lock(path: &Path, limit: Duration) -> io::Result<Lock> {
+    let file = OpenOptions::new().create(true).append(true).open(path)?;
+    let end = Instant::now() + limit;
+    loop {
         if file.try_lock().is_ok() {
             return Ok(Lock(file));
         }
+        if Instant::now() >= end {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "session lock"));
+        }
         std::thread::sleep(Duration::from_millis(2));
     }
-    Err(io::Error::new(io::ErrorKind::WouldBlock, "session lock"))
 }
 
 #[cfg(test)]
