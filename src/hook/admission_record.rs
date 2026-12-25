@@ -1,6 +1,7 @@
 //! Signed, path-attributed admission observations, with no raw command storage.
 use super::Observation;
 use crate::action_certification::{ActionInput, CheckInput};
+use crate::hook::landing_guard::landing_provenance::scope_provenance;
 use sha2::{Digest, Sha256};
 
 pub(super) fn record(config: &crate::config::YupanaConfig, observed: &Observation<'_>) -> bool {
@@ -75,13 +76,14 @@ pub(super) fn record(config: &crate::config::YupanaConfig, observed: &Observatio
     } else {
         "advised"
     };
+    let plate = crate::plate::details(Some(session));
     let input = ActionInput {
         record_id,
         correlation_id: session.into(),
         session: session.into(),
         ts: observed.now,
         agent: agent.clone(),
-        item: crate::plate::observation(Some(session)).flatten(),
+        item: plate.as_ref().and_then(|plate| plate.item.clone()),
         verb: "merge".into(),
         target: format!("{}/{}", observed.authority, observed.repository),
         target_class: "repo".into(),
@@ -91,14 +93,17 @@ pub(super) fn record(config: &crate::config::YupanaConfig, observed: &Observatio
         sha: context.map_or_default(|c| c.head.clone()),
         git_ref: context.map_or_default(|c| c.base_ref.clone()),
         remote_authority: observed.authority.into(),
-        scope_provenance: serde_json::json!({
-            "policy":observed.rule.id,"policy_revision":observed.rule.predicate.revision,
-            "pr":context.map(|c|c.pr),"base":context.map(|c|&c.base),
-            "command_sha256":observed.command_digest,"proof_sha256":proof_digest,
-            "transport":transport,"ref_stated_by_command":false,
-            "target_provenance":if success {"verified-issuer-context"} else {"unverified-or-missing-context"},
-            "predicate_verdict":format!("{:?}",observed.verdict),"enforcement_tier":observed.rule.tier,
-        }),
+        scope_provenance: scope_provenance(
+            serde_json::json!({
+                "policy":observed.rule.id,"policy_revision":observed.rule.predicate.revision,
+                "pr":context.map(|c|c.pr),"base":context.map(|c|&c.base),
+                "command_sha256":observed.command_digest,"proof_sha256":proof_digest,
+                "transport":transport,"ref_stated_by_command":false,
+                "target_provenance":if success {"verified-issuer-context"} else {"unverified-or-missing-context"},
+                "predicate_verdict":format!("{:?}",observed.verdict),"enforcement_tier":observed.rule.tier,
+            }),
+            plate.as_ref(),
+        ),
         checks: vec![CheckInput {
             id: "landing-admission".into(),
             expected: true.into(),

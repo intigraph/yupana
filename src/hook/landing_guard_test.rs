@@ -1,5 +1,6 @@
 //! Tests for the landing guard's I/O half. Size-exempt (`_test.rs`).
 
+use super::landing_record_id::md5_ish;
 use super::*;
 
 #[test]

@@ -25,6 +25,8 @@
 //!   governed  {rules: [...], structural: n, blocking, exposure,
 //!              repo}                                            a rule spoke
 //!   command   {cmd}                      DELIBERATE use — the leverage signal
+//!   `landing_not_applicable` {repo, ref, `ref_resolution`, verb, item?,
+//!              `item_match`, `job_item`?, plate fields}   a landing no policy governs
 //! Every line also carries ts (unix secs), agent (`$SHANTY_AGENT`) and tenant
 //! (`$BOBBIN_ROLE`), the two identity envs every st launch exports.
 //!
