@@ -17,8 +17,6 @@
 //! one policy to block under `advise`, and `off` always disables the arm.
 
 use crate::hook::pre_edit::Outcome;
-#[cfg(feature = "quipu")]
-use crate::policy::Mode;
 
 #[cfg(feature = "quipu")]
 /// The command with heredoc bodies removed, or the original when a heredoc
@@ -84,7 +82,7 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
         }
     };
     let mode = config.policy.effective_poll_mode();
-    if mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
+    if mode.is_silent() || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return Outcome::Allow;
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
@@ -120,7 +118,7 @@ pub(crate) fn evaluate(
     mode: crate::policy::Mode,
 ) -> Outcome {
     // `off` disarms the whole guard: no advisory, no metric.
-    if mode == crate::policy::Mode::Off {
+    if mode.is_silent() {
         return Outcome::Allow;
     }
     let text = strip_heredocs(command);

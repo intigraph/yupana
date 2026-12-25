@@ -15,8 +15,6 @@
 //! hold under `advise`, while `off` always disables this arm.
 
 use crate::hook::pre_edit::Outcome;
-#[cfg(feature = "quipu")]
-use crate::policy::Mode;
 
 /// What the hold signal says right now.
 #[cfg(feature = "quipu")]
@@ -84,8 +82,7 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
             ))
         }
     };
-    if config.policy.mode == Mode::Off || !config.quipu.enabled || config.quipu.endpoint.is_empty()
-    {
+    if config.policy.mode.is_silent() || !config.quipu.enabled || config.quipu.endpoint.is_empty() {
         return Outcome::Allow;
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);

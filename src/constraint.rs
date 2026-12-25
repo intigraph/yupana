@@ -78,7 +78,9 @@ impl ConstraintClass {
     #[must_use]
     pub fn blocks(self, mode: crate::policy::Mode) -> bool {
         match mode {
-            crate::policy::Mode::Off | crate::policy::Mode::Advise => false,
+            crate::policy::Mode::Off
+            | crate::policy::Mode::Observe
+            | crate::policy::Mode::Advise => false,
             crate::policy::Mode::Enforce => matches!(self, Self::Hard | Self::Escalation),
         }
     }

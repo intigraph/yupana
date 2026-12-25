@@ -134,7 +134,7 @@ fn project(input: &Value, apply: impl FnOnce(&[PrivatePolicy], Mode, &Path) -> O
         return unknown("unreadable config");
     };
     let mode = config.policy.effective_private_graph_mode();
-    if mode == Mode::Off || !config.quipu.enabled {
+    if mode.is_silent() || !config.quipu.enabled {
         return Outcome::Allow;
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
@@ -159,7 +159,7 @@ fn evaluate(
     op: &str,
     body: Result<&str, &str>,
 ) -> Outcome {
-    if mode == Mode::Off {
+    if mode.is_silent() {
         return Outcome::Allow;
     }
     let mut outcome = Outcome::Allow;

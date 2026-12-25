@@ -38,7 +38,7 @@ pub(super) fn decide(mode: Mode, message: String) -> Outcome {
         Mode::Enforce => Outcome::Deny(message),
         // Advise: report what would have been denied, but never block.
         Mode::Advise => Outcome::Notify(format!("yupana (advise, not blocking): {message}")),
-        Mode::Off => Outcome::Allow,
+        Mode::Off | Mode::Observe => Outcome::Allow,
     }
 }
 

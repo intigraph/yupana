@@ -31,7 +31,7 @@ impl PrivatePolicy {
     #[must_use]
     pub fn blocks(&self, mode: Mode) -> bool {
         let effective = match (mode, self.tier) {
-            (Mode::Off, _) => Mode::Off,
+            (Mode::Off | Mode::Observe, _) => Mode::Off,
             (_, Some(TextTier::Warn)) => Mode::Advise,
             (_, Some(TextTier::Block)) => Mode::Enforce,
             _ => mode,

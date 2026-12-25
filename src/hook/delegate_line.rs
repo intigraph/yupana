@@ -54,7 +54,7 @@ fn policies(input: &HookInput) -> Result<Vec<TrajectoryPolicy>, String> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
     let config = crate::config::YupanaConfig::resolve(None, &input.root(&cwd))
         .map_err(|e| format!("unreadable configuration ({e})"))?;
-    if config.policy.mode == crate::policy::Mode::Off || !config.quipu.enabled {
+    if config.policy.mode.is_silent() || !config.quipu.enabled {
         return Ok(Vec::new());
     }
     let path = crate::projection_cache::cache_path().ok_or("no projection cache path")?;

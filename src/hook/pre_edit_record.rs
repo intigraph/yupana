@@ -23,8 +23,6 @@ use super::verdicts;
 use super::Outcome;
 use crate::config::YupanaConfig;
 use crate::hook::measure::relative;
-#[cfg(feature = "quipu")]
-use crate::policy::Mode;
 
 /// The guard, returning its outcome AND the record it would spool.
 ///
@@ -227,9 +225,9 @@ pub(super) fn guard_recorded(
     // STAGE 1 of the semantic-grounded ordering (bobbin-fjh): the nearest
     // prior DENIAL as advisory context, riding BEFORE a refusal's own text so
     // the refusal arrives explained, or alone as a notice on an allow.
-    // Similarity never denies. Gated with the guard: Mode::Off stays silent.
+    // Similarity never denies. Gated with the guard: a silent mode stays silent.
     #[cfg(feature = "quipu")]
-    if config.as_ref().is_some_and(|c| c.policy.mode != Mode::Off) {
+    if config.as_ref().is_some_and(|c| !c.policy.mode.is_silent()) {
         if let (Some(spool), Some(introduced)) = (
             pre_edit_util::recurrence_spool(),
             input.as_ref().and_then(introduced_text),

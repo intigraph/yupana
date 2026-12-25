@@ -115,16 +115,7 @@ pub fn rules_in_force(registry: &crate::project::ProjectionRegistry) -> Vec<Stri
 /// The scope posture line: what happens to an edit outside the ground.
 #[must_use]
 pub fn posture_line(config: &YupanaConfig) -> String {
-    let rung = if config
-        .policy
-        .work_item_scope
-        .is_lower_than(config.policy.mode)
-    {
-        config.policy.work_item_scope
-    } else {
-        config.policy.mode
-    };
-    match rung {
+    match config.policy.effective_work_item_scope() {
         crate::policy::Mode::Enforce => {
             "work_item_scope = enforce: edits outside the ground above will be DENIED \
              until you update your tracked item or an operator widens your declared scope."
@@ -135,6 +126,9 @@ pub fn posture_line(config: &YupanaConfig) -> String {
              advisory naming this item."
                 .to_string()
         }
+        // No mode name here: the agent reads this line, and `observe` must not
+        // change what an agent does. `yupana status` and the config show it.
+        crate::policy::Mode::Observe => "the ground above is informational only.".to_string(),
         crate::policy::Mode::Off => {
             "work_item_scope = off: the ground above is informational only.".to_string()
         }
@@ -275,6 +269,16 @@ mod tests {
                 "briefing missing `{needle}`:\n{text}"
             );
         }
+    }
+
+    /// The agent reads this line, so it must not announce that it is observed.
+    #[test]
+    fn an_observed_scope_changes_no_instruction_to_the_agent() {
+        let mut config = YupanaConfig::default();
+        config.policy.mode = crate::policy::Mode::Advise;
+        config.policy.work_item_scope = crate::policy::Mode::Observe;
+        let line = posture_line(&config);
+        assert_eq!(line, "the ground above is informational only.");
     }
 
     #[test]

@@ -39,7 +39,6 @@ use super::HookInput;
 
 use crate::config::YupanaConfig;
 use crate::constraint::VerificationPoint;
-use crate::policy::Mode;
 use crate::rules::Rule;
 use crate::trace::{ConstraintEvaluation, Outcome, Response};
 
@@ -85,7 +84,7 @@ pub(super) fn audit(
     // ONLY thing the mode changes here: a soft constraint never blocks, so
     // Advise and Enforce behave identically at this point. That is not an
     // oversight — it is what makes the class meaningful.
-    if config.policy.mode == Mode::Off {
+    if config.policy.mode.is_silent() {
         return Audit::default();
     }
     let rules = paa_rules(config);

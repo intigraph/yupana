@@ -94,6 +94,7 @@ pub mod plate;
 pub mod policy;
 /// The projected work-item maps behind the capability ladder's lower rungs.
 pub mod policy_items;
+pub mod policy_mode;
 /// Phase-4 projection: a hot, one-directional cache of quipu's structural policies.
 #[cfg(feature = "quipu")]
 pub mod project;

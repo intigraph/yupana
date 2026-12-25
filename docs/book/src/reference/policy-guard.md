@@ -276,6 +276,7 @@ usual resolution order (project > user > defaults).
 ```toml
 [yupana.policy]
 # off     — the guard is inert (default)
+# observe — record what the two scope checks would refuse; tell nobody
 # advise  — compute and report violations, but never deny
 # enforce — deny violations
 mode = "off"
@@ -327,6 +328,66 @@ with what the graph knows about where it went (which work items' commits
 touched that path before, and how each turned out). Silent whenever it cannot
 speak honestly: no plate, no scope for the item, an unreachable store, or an
 edit inside the ground. An unknown scope is UNKNOWN, not a deviation.
+
+### Observe: collect the data without changing the work
+
+`advise` tells somebody. That changes how an agent works, so an advise run cannot
+measure what agents do on their own. `observe` ranks between `off` and `advise`.
+It writes a record for each edit or command that a scope check would refuse. It
+never blocks, and it writes nothing to stdout or stderr.
+
+```toml
+[yupana.policy]
+mode = "advise"                  # the other guards keep their mode
+work_item_scope = "observe"
+action_scope = "observe"
+```
+
+Only `work_item_scope` and `action_scope` can observe. Each one still runs at the
+lower of its own mode and `mode`.
+
+- **`mode = "observe"`** is safe. The two scope checks can record, and every other
+  guard that reads `mode` behaves as `off`: policy rules, tripwires, governed
+  policies, blast radius, the buffer verifier and the landing check. A landing
+  then writes no certification record. The observed and derived grounds come from
+  the local projection cache only, so a missing cache means no record.
+- **`poll_mode`, `private_graph_mode` and `config_drift`** accept `"observe"` and
+  behave as `off`. They are separate from `mode`: `config_drift` advises by
+  default, also under `mode = "observe"`.
+- **A declared path scope** normally follows `mode`. With
+  `work_item_scope = "observe"` and `mode = "advise"`, a path outside of it is
+  recorded and not reported. Under `mode = "enforce"` it is still refused, because
+  starting to observe must not remove a boundary. Blast-radius ceilings always
+  follow `mode`.
+- **The session briefing** says only that the ground is informational.
+
+A scope check records an edit or command only when no earlier guard already
+decided it, the same as under `advise`.
+
+One observed edit is one `scope` line in the metrics spool:
+
+| Field | Meaning |
+| --- | --- |
+| `result` | `observe` |
+| `provenance` | `declared`, `observed` or `derived`: which scope the path was outside of |
+| `rule` | `allow_paths`, or `deny_paths:<pattern>` |
+| `item` | the tracked work item, when one is known |
+| `parent` | the parent whose ground was used; `derived` only |
+| `path_class` | `source`, `test`, `docs`, `config`, `other`, or `outside` the root |
+
+One observed command is one `action_scope` line with `result`, `provenance`
+(always `declared`), `rule` (`allow_targets`, or `deny_targets:<pattern>`),
+`item`, and the `class` and `target` of the action. Both kinds also carry `ts`,
+`agent` and `tenant`. The path itself is not in the record; see
+`metrics.record_paths`.
+
+**No record does not mean permitted.** An edit with no applicable scope, a scope
+whose path patterns do not compile, and a command whose target is not clear from
+its syntax could not be judged. They leave no record, so do not count them as
+allowed.
+
+An older build refuses the word `observe` as a configuration error. Set the
+value back to `off` before you install one.
 
 ## Tripwires — boundaries with declared effects
 
@@ -403,7 +464,7 @@ decode into an inert wire.
 
 ```toml
 [yupana.policy]
-action_scope = "advise"          # off | advise | enforce; `mode` is a ceiling
+action_scope = "advise"          # off | observe | advise | enforce; `mode` is a ceiling
 
 [yupana.policy.scopes.polecat-3]
 allow_targets = ["host:build-*", "service:metrics"]
@@ -426,7 +487,8 @@ reach the check as *no check performed*. A guard that refused what it could not
 identify would refuse most of the shell, which is why the recognised set is
 deliberately small.
 
-**Stage `advise` first.** At `advise` the violation goes to stderr and the spool
+**Stage it first.** At [`observe`](#observe-collect-the-data-without-changing-the-work)
+only the spool gets the violation. At `advise` the violation goes to stderr and the spool
 and nothing is refused; at `enforce` the command is denied. The spool's
 `action_scope` records say what would have been refused, which is what a
 deployment should read before arming the boundary.

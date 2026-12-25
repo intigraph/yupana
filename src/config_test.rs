@@ -373,6 +373,7 @@ fn poll_mode_loads_typed_values_and_rejects_malformed_values() {
     let path = root.path().join(".bobbin/config.toml");
     for (value, expected) in [
         ("off", crate::policy::Mode::Off),
+        ("observe", crate::policy::Mode::Observe),
         ("advise", crate::policy::Mode::Advise),
         ("enforce", crate::policy::Mode::Enforce),
     ] {
