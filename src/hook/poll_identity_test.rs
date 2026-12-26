@@ -47,10 +47,10 @@ fn check(root: &Path, name: &str, parent: u32) -> Outcome {
 }
 
 fn denied(result: Outcome, reason: &str) {
-    assert!(
-        matches!(&result,Outcome::Deny(text) if text.contains(&format!("not proven: {reason}"))),
-        "{result:?}"
-    );
+    let Outcome::Deny(text) = result else {
+        panic!("expected a refusal, got {result:?}");
+    };
+    assert!(text.contains(&format!("not proven: {reason}")), "{text}");
 }
 
 #[test]
