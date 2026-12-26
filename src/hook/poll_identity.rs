@@ -1,15 +1,17 @@
 //! Local evidence for a status-poll exemption, read in the hook process.
 
-use serde::Deserialize;
+use serde::{de, Deserialize};
+use serde_json::Value;
 use std::path::Path;
 
 pub(super) type Proof = Result<(), &'static str>;
 
 #[derive(Deserialize)]
 struct Record {
+    identity_version: u32,
     name: String,
     state: String,
-    session_process: Option<Session>,
+    session_process: Session,
 }
 
 #[derive(Deserialize)]
@@ -19,9 +21,70 @@ struct Session {
     boot: String,
 }
 
+// Derived structs also accept positional arrays, and a plain JSON map
+// silently overwrites duplicate keys. Preserve only objects, strings and
+// unsigned integers for typed decoding. Traverse even ignored extensions.
+struct Unique(Value);
+
+impl<'de> Deserialize<'de> for Unique {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(RecordVisitor).map(Self)
+    }
+}
+
+struct RecordVisitor;
+
+impl<'de> de::Visitor<'de> for RecordVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JSON with unique keys")
+    }
+
+    fn visit_map<M: de::MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
+        let mut fields = serde_json::Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if fields.contains_key(&key) {
+                return Err(de::Error::custom("duplicate job record key"));
+            }
+            fields.insert(key, map.next_value::<Unique>()?.0);
+        }
+        Ok(Value::Object(fields))
+    }
+
+    fn visit_seq<S: de::SeqAccess<'de>>(self, mut seq: S) -> Result<Value, S::Error> {
+        while seq.next_element::<Unique>()?.is_some() {}
+        Ok(Value::Null)
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Value, E> {
+        Ok(Value::from(value))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
+        Ok(Value::from(value))
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+}
+
 pub(super) fn verify(agent: Option<&str>) -> Proof {
     let name = agent.ok_or("missing agent name")?;
-    let root = std::env::var_os("SHANTY_ROOT").ok_or("missing launcher root")?;
+    let root = std::env::var_os("YUPANA_JOB_RECORD_DIR").ok_or("missing job record directory")?;
     verify_at(Path::new(&root), name, verify_session)
 }
 
@@ -40,31 +103,93 @@ fn verify_at(root: &Path, name: &str, check: impl FnOnce(&Session) -> Proof) -> 
         return Err("invalid agent name");
     }
     if !root.is_absolute() {
-        return Err("invalid launcher root");
+        return Err("invalid job record directory");
     }
-    let path = root.join("ephemeral").join(format!("{name}.json"));
-    let mut options = std::fs::File::options();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let bytes = read_record(root, name)?;
+    let unique: Unique = serde_json::from_slice(&bytes).map_err(|_| "invalid job record")?;
+    let record: Record = serde_json::from_value(unique.0).map_err(|_| "invalid job record")?;
+    if record.identity_version != 1 {
+        return Err("unsupported job identity version");
     }
-    let file = options
-        .open(path)
-        .map_err(|_| "missing or unreadable job record")?;
-    if !file.metadata().is_ok_and(|m| m.is_file()) {
-        return Err("job record is not a regular file");
-    }
-    let record: Record =
-        serde_json::from_reader(std::io::BufReader::new(file)).map_err(|_| "invalid job record")?;
     if record.name != name {
         return Err("job name mismatch");
     }
     if !matches!(record.state.as_str(), "launching" | "live" | "ending") {
         return Err("job is not live");
     }
-    check(&record.session_process.ok_or("missing session process")?)
+    check(&record.session_process)
+}
+
+#[cfg(not(unix))]
+fn read_record(_: &Path, _: &str) -> Result<Vec<u8>, &'static str> {
+    Err("cannot check job record ownership")
+}
+
+#[cfg(unix)]
+fn trusted(metadata: &std::fs::Metadata, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.uid() == uid && metadata.mode() & 0o022 == 0
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn read_record(root: &Path, name: &str) -> Result<Vec<u8>, &'static str> {
+    use std::fs::File;
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    const LIMIT: u64 = 1024 * 1024;
+    const FLAGS: i32 = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    // Remove trailing separators and "." so O_NOFOLLOW checks the directory itself.
+    let path: std::path::PathBuf = root.components().collect();
+    let dir = File::options()
+        .read(true)
+        .custom_flags(FLAGS | libc::O_DIRECTORY)
+        .open(path)
+        .map_err(|_| "missing or unreadable job record directory")?;
+    // SAFETY: geteuid takes no arguments and always succeeds.
+    let uid = unsafe { libc::geteuid() };
+    if !dir.metadata().is_ok_and(|m| m.is_dir() && trusted(&m, uid)) {
+        return Err("untrusted job record directory");
+    }
+
+    let leaf = std::ffi::CString::new(format!("{name}.json")).map_err(|_| "invalid agent name")?;
+    // SAFETY: the checked directory and single NUL-terminated component
+    // remain live throughout openat. No creation flag needs a mode argument.
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            leaf.as_ptr(),
+            libc::O_RDONLY | libc::O_CLOEXEC | FLAGS,
+        )
+    };
+    if fd < 0 {
+        return Err("missing or unreadable job record");
+    }
+    // SAFETY: openat returned a fresh descriptor owned solely by this File.
+    let file = unsafe { File::from_raw_fd(fd) };
+    let metadata = file.metadata().map_err(|_| "cannot inspect job record")?;
+    if !metadata.is_file() || !trusted(&metadata, uid) {
+        return Err("untrusted job record");
+    }
+    let size = metadata.len();
+    if size > LIMIT {
+        return Err("job record too large");
+    }
+    let mut bytes = Vec::new();
+    (&file)
+        .take(size)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "cannot read job record")?;
+    if bytes.len() as u64 != size
+        || !file
+            .metadata()
+            .is_ok_and(|m| m.len() == size && trusted(&m, uid))
+    {
+        return Err("job record changed");
+    }
+    Ok(bytes)
 }
 
 fn ancestry(

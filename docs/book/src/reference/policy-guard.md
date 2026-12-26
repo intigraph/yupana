@@ -597,14 +597,40 @@ status and sleeps" is three predicates. Optional data:
 
 Prefix and verified exemptions apply independently. To require proof, remove
 the prefix when enabling verification. Only a selected command triggers the
-local check. The hook reads the regular file
-`$SHANTY_ROOT/ephemeral/$SHANTY_AGENT.json` and requires an exact name and
-state `launching`, `live` or `ending`. The recorded `session_process` PID,
-start time and boot UUID must match a hook ancestor on Linux or macOS.
-A workspace path proves nothing. Missing evidence or an unrelated server
-process leaves the rule in force and the message explains why. Agents share
-a Unix user, so this catches mistakes and simple name claims. A user who
-deliberately forges the launcher record can defeat this check.
+local check. Policies that omit the verified exemption skip this check.
+
+Any launcher can write a Yupana job identity record. Set
+`YUPANA_JOB_RECORD_DIR` in the hook process environment to an absolute
+directory path. There is no default or working-copy setting. If the variable
+is unset, empty or relative, the hook reads no record.
+
+Write `<agent name>.json` directly in that directory. The name may contain
+ASCII letters, digits, hyphens and underscores. Both the directory and the
+regular file must belong to the hook's effective user, with no group or
+other write permission. Neither may be a symbolic link. The file size limit
+is 1 MiB. Supply one JSON object with unique keys, for example
+
+```json
+{
+  "identity_version": 1,
+  "name": "worker",
+  "state": "live",
+  "session_process": { "pid": 42, "start": 700, "boot": "boot-uuid" }
+}
+```
+
+All fields shown are required. Additional fields are ignored. The version
+must be the integer `1`. The string `name` must match the agent name exactly.
+The string `state` must be `launching`, `live` or `ending`. The
+`session_process` object must identify an ancestor of the hook by integer
+process ID (`pid`), integer start time (`start`) and boot UUID string
+(`boot`). Linux uses clock ticks since boot and the kernel boot ID. macOS
+uses microseconds since the Unix epoch and the boot session UUID.
+
+If any check fails or cannot be performed, the job is unproven and the
+poll rule stays in force. A workspace path alone proves nothing. Processes
+sharing the same user account can forge records, so this check guards
+against mistakes and simple name claims.
 
 Predicates are matched against the command with heredoc BODIES removed, so a
 message that mentions `gh run watch` is not a wait. An unterminated heredoc is

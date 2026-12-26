@@ -366,11 +366,16 @@ fn collect_rs(dir: &std::path::Path, skip: &[std::path::PathBuf], out: &mut Stri
     }
 }
 
-#[test]
-fn poll_mode_loads_typed_values_and_rejects_malformed_values() {
+pub(crate) fn poll_config_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join(".bobbin")).unwrap();
     let path = root.path().join(".bobbin/config.toml");
+    (root, path)
+}
+
+#[test]
+fn poll_mode_loads_typed_values_and_rejects_malformed_values() {
+    let (root, path) = poll_config_fixture();
     for (value, expected) in [
         ("off", crate::policy::Mode::Off),
         ("observe", crate::policy::Mode::Observe),

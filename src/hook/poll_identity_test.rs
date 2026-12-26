@@ -227,3 +227,73 @@ fn checks_both_modes_directory_link_and_read_limit() {
     fs::write(path, data).unwrap();
     rejected(dir.path());
 }
+
+#[test]
+fn owner_must_match_for_directory_and_file() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = fixture();
+    let path = dir.path().join("job.json");
+    fs::write(&path, "{}").unwrap();
+    for target in [dir.path(), path.as_path()] {
+        let metadata = target.metadata().unwrap();
+        assert!(trusted(&metadata, metadata.uid()));
+        assert!(!trusted(&metadata, metadata.uid() ^ 1));
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn only_an_absolute_environment_directory_can_prove_a_job() {
+    const KEY: &str = "YUPANA_JOB_RECORD_DIR";
+    const CHILD: &str = "YUPANA_TEST_EXPECT_PROOF";
+    if let Ok(expected) = std::env::var(CHILD) {
+        assert_eq!(verify(Some("job")).is_ok(), expected == "yes");
+        return;
+    }
+
+    // Isolate process-wide environment and working directory in a child.
+    let (workspace, config) = crate::config::config_test::poll_config_fixture();
+    let dir = workspace.path().join("records");
+    fs::create_dir(&dir).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let pid = std::process::id();
+    let (_, start) = platform::process(pid).unwrap();
+    let mut job = record("job");
+    job["session_process"] = json!({"pid":pid,"start":start,"boot":platform::boot().unwrap()});
+    fs::write(dir.join("job.json"), job.to_string()).unwrap();
+    fs::write(
+        config,
+        format!("[yupana.policy]\njob_record_dir = {:?}\n", dir),
+    )
+    .unwrap();
+    for value in [
+        None,
+        Some(Path::new("")),
+        Some(Path::new("records")),
+        Some(dir.as_path()),
+    ] {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .current_dir(workspace.path())
+            .env_remove(KEY)
+            .env(
+                CHILD,
+                if value == Some(dir.as_path()) {
+                    "yes"
+                } else {
+                    "no"
+                },
+            )
+            .args(["--exact", std::thread::current().name().unwrap()]);
+        if let Some(value) = value {
+            child.env(KEY, value);
+        }
+        let output = child.output().unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && log.contains("1 passed"),
+            "{value:?}: {log}"
+        );
+    }
+}
