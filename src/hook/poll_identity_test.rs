@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use super::super::{evaluate_with, Outcome};
 use super::*;
 use crate::policy::Mode;
@@ -24,12 +26,13 @@ fn guard(name: &str, verify: impl Fn() -> Proof) -> Outcome {
 }
 
 fn record(name: &str) -> serde_json::Value {
-    json!({"name":name,"state":"live","session_process":{"pid":42,"start":700,"boot":"boot"}})
+    json!({"identity_version":1,"extra":true,"name":name,"state":"live","session_process":{"pid":42,"start":700,"boot":"boot"}})
 }
 
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
-    fs::create_dir(root.path().join("ephemeral")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
     root
 }
 
@@ -57,7 +60,7 @@ fn denied(result: Outcome, reason: &str) {
 fn only_live_records_with_a_matching_ancestor_exempt() {
     let root = fixture();
     for name in ["raptor-example", "eph-task-example"] {
-        let path = root.path().join(format!("ephemeral/{name}.json"));
+        let path = root.path().join(format!("{name}.json"));
         let mut job = record(name);
         for state in ["launching", "live", "ending"] {
             job["state"] = json!(state);
@@ -86,13 +89,13 @@ fn missing_or_invalid_evidence_explains_refusal() {
     for name in ["../worker", "a/b", "..", ""] {
         denied(check(root, name, 43), "invalid agent name");
     }
-    let path = root.join("ephemeral/job.json");
+    let path = root.join("job.json");
     fs::write(&path, "{").unwrap();
     denied(check(root, "job", 43), "invalid job record");
     for (key, value, reason) in [
         ("name", json!("other"), "job name mismatch"),
         ("state", json!("ended"), "job is not live"),
-        ("session_process", json!(null), "missing session process"),
+        ("session_process", json!(null), "invalid job record"),
         ("session_process", json!({"pid":42}), "invalid job record"),
         (
             "session_process",
@@ -118,7 +121,7 @@ fn refuses_symlink_to_valid_record() {
     let root = fixture();
     let path = root.path().join("record");
     fs::write(&path, record("job").to_string()).unwrap();
-    std::os::unix::fs::symlink(path, root.path().join("ephemeral/job.json")).unwrap();
+    std::os::unix::fs::symlink(path, root.path().join("job.json")).unwrap();
     denied(
         check(root.path(), "job", 43),
         "missing or unreadable job record",
@@ -134,10 +137,93 @@ fn actual_parent_and_boot_match() {
     let boot = platform::boot().unwrap();
     let mut job = record("job");
     job["session_process"] = json!({"pid":pid,"start":start,"boot":boot});
-    fs::write(root.path().join("ephemeral/job.json"), job.to_string()).unwrap();
+    fs::write(root.path().join("job.json"), job.to_string()).unwrap();
     let begin = std::time::Instant::now();
     for _ in 0..100 {
         verify_at(root.path(), "job", verify_session).unwrap();
     }
     eprintln!("mean job verification time {:?}", begin.elapsed() / 100);
+}
+
+#[test]
+fn only_versioned_objects_with_unique_keys_count() {
+    let dir = fixture();
+    let reject = |data: String| {
+        fs::write(dir.path().join("job.json"), &data).unwrap();
+        assert!(
+            matches!(check(dir.path(), "job", 43), Outcome::Deny(_)),
+            "{data}"
+        );
+    };
+    let mut job = record("job");
+    job.as_object_mut().unwrap().remove("identity_version");
+    reject(job.to_string());
+    for version in [
+        json!(0),
+        json!(2),
+        json!("1"),
+        json!(1.0),
+        json!(true),
+        json!(null),
+        json!([]),
+        json!({}),
+    ] {
+        job["identity_version"] = version;
+        reject(job.to_string());
+    }
+    for value in [
+        json!(["job", "live", [42, 700, "boot"]]),
+        json!([42, 700, "boot"]),
+        json!("job"),
+        json!(1),
+        json!(true),
+        json!(null),
+    ] {
+        reject(value.to_string());
+        let mut job = record("job");
+        job["session_process"] = value;
+        reject(job.to_string());
+    }
+    let good = record("job").to_string();
+    for key in ["name", "boot", "extra"] {
+        let tag = format!(r#""{key}":"#);
+        reject(good.replace(&tag, &format!(r#"{tag}null,{tag}"#)));
+    }
+    for field in [
+        "name",
+        "state",
+        "session_process/pid",
+        "session_process/start",
+        "session_process/boot",
+    ] {
+        let mut job = record("job");
+        *job.pointer_mut(&format!("/{field}")).unwrap() = json!(false);
+        reject(job.to_string());
+    }
+}
+
+#[test]
+fn checks_both_modes_directory_link_and_read_limit() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = fixture();
+    let path = dir.path().join("job.json");
+    let mut data = record("job").to_string();
+    data.extend(std::iter::repeat_n(' ', 1024 * 1024 - data.len()));
+    fs::write(&path, &data).unwrap();
+    let rejected = |root: &Path| assert!(matches!(check(root, "job", 43), Outcome::Deny(_)));
+    assert_eq!(check(dir.path(), "job", 43), Outcome::Allow);
+    let parent = fixture();
+    let link = parent.path().join("link");
+    symlink(dir.path(), &link).unwrap();
+    rejected(&link);
+    for target in [path.as_path(), dir.path()] {
+        for mode in [0o720, 0o702] {
+            fs::set_permissions(target, fs::Permissions::from_mode(mode)).unwrap();
+            rejected(dir.path());
+        }
+        fs::set_permissions(target, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    data.push(' ');
+    fs::write(path, data).unwrap();
+    rejected(dir.path());
 }
