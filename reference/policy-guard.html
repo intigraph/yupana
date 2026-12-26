@@ -675,10 +675,21 @@ status and sleeps" is three predicates. Optional data:</p>
 <div class="table-wrapper"><table><thead><tr><th>Property</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>aegis:backgroundOnly "true"</code></td><td>Select the command only when the harness runs it as a background task (<code>tool_input.run_in_background</code>).</td></tr>
 <tr><td><code>aegis:exemptAgentPrefix</code></td><td>Never apply to an agent whose <code>SHANTY_AGENT</code> starts with this prefix, for example <code>eph-</code>: ephemeral jobs are the sanctioned waiters.</td></tr>
+<tr><td><code>aegis:exemptVerifiedEphemeral "true"</code></td><td>Exempt a live job whose recorded session is an ancestor of this hook. Defaults to false.</td></tr>
 <tr><td><code>aegis:retryAdvice</code></td><td>The governed "do this instead" text. A default naming auto-merge and ephemeral jobs is rendered when absent.</td></tr>
 <tr><td><code>aegis:enforcementTier</code></td><td><code>warn</code> never blocks; <code>block</code> enforces even under <code>advise</code>. Absent means the ambient mode.</td></tr>
 </tbody></table>
 </div>
+<p>Prefix and verified exemptions apply independently. To require proof, remove
+the prefix when enabling verification. Only a selected command triggers the
+local check. The hook reads the regular file
+<code>$SHANTY_ROOT/ephemeral/$SHANTY_AGENT.json</code> and requires an exact name and
+state <code>launching</code>, <code>live</code> or <code>ending</code>. The recorded <code>session_process</code> PID,
+start time and boot UUID must match a hook ancestor on Linux or macOS.
+A workspace path proves nothing. Missing evidence or an unrelated server
+process leaves the rule in force and the message explains why. Agents share
+a Unix user, so this catches mistakes and simple name claims. A user who
+deliberately forges the launcher record can defeat this check.</p>
 <p>Predicates are matched against the command with heredoc BODIES removed, so a
 message that mentions <code>gh run watch</code> is not a wait. An unterminated heredoc is
 treated as a mis-parse and the whole text is matched. Only commands that
