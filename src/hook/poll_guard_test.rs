@@ -289,3 +289,50 @@ fn unset_poll_mode_preserves_all_ambient_decisions() {
         }
     }
 }
+
+#[test]
+fn verification_is_lazy_shared_and_policy_specific() {
+    let mut policies = catalogue("block");
+    let run = |p: &[_], cmd, background| {
+        evaluate_with(p, cmd, Some("worker"), background, Mode::Enforce, || {
+            panic!("unexpected proof")
+        })
+    };
+    assert!(matches!(
+        run(&policies, "gh run watch", false),
+        Outcome::Deny(_)
+    ));
+    for p in &mut policies {
+        p.exempt_verified_ephemeral = true;
+    }
+    assert_eq!(run(&policies, "gh run view", false), Outcome::Allow);
+    let calls = std::cell::Cell::new(0);
+    let verify = || {
+        calls.set(calls.get() + 1);
+        Ok(())
+    };
+    assert_eq!(
+        evaluate_with(
+            &policies,
+            "gh run watch",
+            Some("worker"),
+            true,
+            Mode::Enforce,
+            verify
+        ),
+        Outcome::Allow
+    );
+    assert_eq!(calls.get(), 1);
+    policies[0].exempt_verified_ephemeral = false;
+    assert!(matches!(
+        evaluate_with(
+            &policies,
+            "gh run watch",
+            Some("worker"),
+            true,
+            Mode::Enforce,
+            verify
+        ),
+        Outcome::Deny(_)
+    ));
+}

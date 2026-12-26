@@ -109,13 +109,30 @@ pub(super) fn check(_payload: &str, _command: &str) -> Outcome {
 }
 
 #[cfg(feature = "quipu")]
-/// The pure decision over every policy that selects this command.
+#[path = "poll_identity.rs"]
+mod identity;
+
+#[cfg(feature = "quipu")]
 pub(crate) fn evaluate(
     policies: &[crate::project_poll::PollPolicy],
     command: &str,
     agent: Option<&str>,
     background: bool,
     mode: crate::policy::Mode,
+) -> Outcome {
+    evaluate_with(policies, command, agent, background, mode, || {
+        identity::verify(agent)
+    })
+}
+
+#[cfg(feature = "quipu")]
+fn evaluate_with(
+    policies: &[crate::project_poll::PollPolicy],
+    command: &str,
+    agent: Option<&str>,
+    background: bool,
+    mode: crate::policy::Mode,
+    verify: impl Fn() -> identity::Proof,
 ) -> Outcome {
     // `off` disarms the whole guard: no advisory, no metric.
     if mode.is_silent() {
@@ -124,10 +141,14 @@ pub(crate) fn evaluate(
     let text = strip_heredocs(command);
     let mut refusals = Vec::new();
     let mut blocks = false;
+    let proof = std::cell::OnceCell::new();
     for policy in policies
         .iter()
         .filter(|p| p.applies(agent, background) && p.matches(&text))
     {
+        if policy.exempt_verified_ephemeral && proof.get_or_init(&verify).is_ok() {
+            continue;
+        }
         let instead = policy.retry.clone().unwrap_or_else(|| {
             "arm pinned auto-merge (gh pr merge N --auto --squash --match-head-commit SHA) \
              or hand the landing to an ephemeral job, then take your next item"
@@ -156,6 +177,9 @@ pub(crate) fn evaluate(
                 ),
             ],
         );
+    }
+    if let Some(Err(reason)) = proof.get() {
+        refusals.push(format!("Ephemeral job not proven: {reason}."));
     }
     if refusals.is_empty() {
         Outcome::Allow

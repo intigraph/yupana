@@ -13,6 +13,7 @@
 //!   runs it as a background task;
 //! - `aegis:exemptAgentPrefix` exempts agents whose `SHANTY_AGENT` starts
 //!   with the prefix (ephemeral jobs are the sanctioned waiters);
+//! - `aegis:exemptVerifiedEphemeral "true"` accepts a live session ancestor;
 //! - `aegis:retryAdvice` is the governed "do this instead" text.
 //!
 //! A separate target from the memory and hold planes, so an older binary's
@@ -31,7 +32,7 @@ pub const POLL_POLICY_QUERY: &str = "\
 PREFIX aegis: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?policy ?label ?pattern ?matchType ?effect ?constraintClass
-       ?verificationPoint ?backgroundOnly ?exempt ?retry ?rationale ?tier WHERE {
+       ?verificationPoint ?backgroundOnly ?exempt ?exemptVerifiedEphemeral ?retry ?rationale ?tier WHERE {
   ?policy a aegis:Policy ;
           aegis:targets \"aegis:StatusPollCommand\" ;
           aegis:boundary \"action\" ;
@@ -47,6 +48,7 @@ SELECT ?policy ?label ?pattern ?matchType ?effect ?constraintClass
              aegis:tier \"live\" .
   OPTIONAL { ?policy aegis:backgroundOnly ?backgroundOnly }
   OPTIONAL { ?policy aegis:exemptAgentPrefix ?exempt }
+  OPTIONAL { ?policy aegis:exemptVerifiedEphemeral ?exemptVerifiedEphemeral }
   OPTIONAL { ?policy aegis:retryAdvice ?retry }
   OPTIONAL { ?policy rdfs:label ?label }
   OPTIONAL { ?policy rdfs:comment ?rationale }
@@ -66,6 +68,9 @@ pub struct PollPolicy {
     pub background_only: bool,
     /// `SHANTY_AGENT` prefixes this policy never applies to (sorted).
     pub exempt_agent_prefixes: Vec<String>,
+    /// Exempt jobs whose live record matches an ancestor of the hook.
+    #[serde(default)]
+    pub exempt_verified_ephemeral: bool,
     /// Governed "do this instead" advice; a default is rendered when absent.
     pub retry: Option<String>,
     /// Governed response.
@@ -153,6 +158,7 @@ pub fn decode_poll_policies(body: &str) -> Result<Vec<PollPolicy>> {
             (
                 p.label.clone(),
                 p.background_only,
+                p.exempt_verified_ephemeral,
                 p.retry.clone(),
                 p.effect.clone(),
                 p.tier,
@@ -195,10 +201,10 @@ fn decode_row(i: usize, row: &serde_json::Value) -> Result<(PollPolicy, Option<S
     if required("matchType")? != "must-match" {
         return Err(bad("must use matchType `must-match`".into()));
     }
-    let background_only = match get("backgroundOnly").as_deref() {
-        None | Some("false") => false,
-        Some("true") => true,
-        Some(other) => return Err(bad(format!("has non-boolean backgroundOnly `{other}`"))),
+    let flag = |key: &str| match get(key).as_deref() {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(other) => Err(bad(format!("has non-boolean {key} `{other}`"))),
     };
     let exempt = match get("exempt") {
         Some(prefix) if prefix.trim().is_empty() => {
@@ -228,7 +234,8 @@ fn decode_row(i: usize, row: &serde_json::Value) -> Result<(PollPolicy, Option<S
             label: get("label")
                 .unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id.as_str()).to_string()),
             command_regexes: vec![pattern],
-            background_only,
+            background_only: flag("backgroundOnly")?,
+            exempt_verified_ephemeral: flag("exemptVerifiedEphemeral")?,
             exempt_agent_prefixes: Vec::new(),
             retry: get("retry"),
             effect: required("effect")?,
