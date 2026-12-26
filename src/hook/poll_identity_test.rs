@@ -6,6 +6,7 @@ use crate::policy::Mode;
 use crate::project_poll::decode_poll_policies;
 use serde_json::json;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 fn guard(name: &str, verify: impl Fn() -> Proof) -> Outcome {
     let body = json!({"results":{"bindings":[{
@@ -29,9 +30,14 @@ fn record(name: &str) -> serde_json::Value {
     json!({"identity_version":1,"extra":true,"name":name,"state":"live","session_process":{"pid":42,"start":700,"boot":"boot"}})
 }
 
+fn write_record(path: impl AsRef<Path>, data: impl AsRef<[u8]>) {
+    // A permissive umask must not invalidate the positive controls.
+    fs::write(path.as_ref(), data).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
-    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
     root
 }
@@ -64,13 +70,13 @@ fn only_live_records_with_a_matching_ancestor_exempt() {
         let mut job = record(name);
         for state in ["launching", "live", "ending"] {
             job["state"] = json!(state);
-            fs::write(&path, job.to_string()).unwrap();
+            write_record(&path, job.to_string());
             assert_eq!(check(root.path(), name, 43), Outcome::Allow);
         }
         // A server parented by init has no session ancestor, even with
         // the exact name and the caller's own directory as the workspace.
         job["workspace"] = json!(std::env::current_dir().unwrap());
-        fs::write(&path, job.to_string()).unwrap();
+        write_record(&path, job.to_string());
         denied(
             check(root.path(), name, 77),
             "session is not a hook ancestor",
@@ -90,7 +96,7 @@ fn missing_or_invalid_evidence_explains_refusal() {
         denied(check(root, name, 43), "invalid agent name");
     }
     let path = root.join("job.json");
-    fs::write(&path, "{").unwrap();
+    write_record(&path, "{");
     denied(check(root, "job", 43), "invalid job record");
     for (key, value, reason) in [
         ("name", json!("other"), "job name mismatch"),
@@ -110,17 +116,16 @@ fn missing_or_invalid_evidence_explains_refusal() {
     ] {
         let mut job = record("job");
         job[key] = value;
-        fs::write(&path, job.to_string()).unwrap();
+        write_record(&path, job.to_string());
         denied(check(root, "job", 43), reason);
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn refuses_symlink_to_valid_record() {
     let root = fixture();
     let path = root.path().join("record");
-    fs::write(&path, record("job").to_string()).unwrap();
+    write_record(&path, record("job").to_string());
     std::os::unix::fs::symlink(path, root.path().join("job.json")).unwrap();
     denied(
         check(root.path(), "job", 43),
@@ -137,7 +142,7 @@ fn actual_parent_and_boot_match() {
     let boot = platform::boot().unwrap();
     let mut job = record("job");
     job["session_process"] = json!({"pid":pid,"start":start,"boot":boot});
-    fs::write(root.path().join("job.json"), job.to_string()).unwrap();
+    write_record(root.path().join("job.json"), job.to_string());
     let begin = std::time::Instant::now();
     for _ in 0..100 {
         verify_at(root.path(), "job", verify_session).unwrap();
@@ -149,7 +154,7 @@ fn actual_parent_and_boot_match() {
 fn only_versioned_objects_with_unique_keys_count() {
     let dir = fixture();
     let reject = |data: String| {
-        fs::write(dir.path().join("job.json"), &data).unwrap();
+        write_record(dir.path().join("job.json"), &data);
         assert!(
             matches!(check(dir.path(), "job", 43), Outcome::Deny(_)),
             "{data}"
@@ -185,7 +190,8 @@ fn only_versioned_objects_with_unique_keys_count() {
         reject(job.to_string());
     }
     let good = record("job").to_string();
-    for key in ["name", "boot", "extra"] {
+    reject(format!("{good}{good}"));
+    for key in ["identity_version", "name", "boot", "extra"] {
         let tag = format!(r#""{key}":"#);
         reject(good.replace(&tag, &format!(r#"{tag}null,{tag}"#)));
     }
@@ -204,18 +210,19 @@ fn only_versioned_objects_with_unique_keys_count() {
 
 #[test]
 fn checks_both_modes_directory_link_and_read_limit() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::symlink;
     let dir = fixture();
     let path = dir.path().join("job.json");
     let mut data = record("job").to_string();
     data.extend(std::iter::repeat_n(' ', 1024 * 1024 - data.len()));
-    fs::write(&path, &data).unwrap();
+    write_record(&path, &data);
     let rejected = |root: &Path| assert!(matches!(check(root, "job", 43), Outcome::Deny(_)));
     assert_eq!(check(dir.path(), "job", 43), Outcome::Allow);
     let parent = fixture();
     let link = parent.path().join("link");
     symlink(dir.path(), &link).unwrap();
     rejected(&link);
+    rejected(&link.join("."));
     for target in [path.as_path(), dir.path()] {
         for mode in [0o720, 0o702] {
             fs::set_permissions(target, fs::Permissions::from_mode(mode)).unwrap();
@@ -224,7 +231,7 @@ fn checks_both_modes_directory_link_and_read_limit() {
         fs::set_permissions(target, fs::Permissions::from_mode(0o700)).unwrap();
     }
     data.push(' ');
-    fs::write(path, data).unwrap();
+    write_record(path, data);
     rejected(dir.path());
 }
 
@@ -233,7 +240,7 @@ fn owner_must_match_for_directory_and_file() {
     use std::os::unix::fs::MetadataExt;
     let dir = fixture();
     let path = dir.path().join("job.json");
-    fs::write(&path, "{}").unwrap();
+    write_record(&path, "{}");
     for target in [dir.path(), path.as_path()] {
         let metadata = target.metadata().unwrap();
         assert!(trusted(&metadata, metadata.uid()));
@@ -255,16 +262,15 @@ fn only_an_absolute_environment_directory_can_prove_a_job() {
     let (workspace, config) = crate::config::config_test::poll_config_fixture();
     let dir = workspace.path().join("records");
     fs::create_dir(&dir).unwrap();
-    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     let pid = std::process::id();
     let (_, start) = platform::process(pid).unwrap();
     let mut job = record("job");
     job["session_process"] = json!({"pid":pid,"start":start,"boot":platform::boot().unwrap()});
-    fs::write(dir.join("job.json"), job.to_string()).unwrap();
+    write_record(dir.join("job.json"), job.to_string());
     fs::write(
         config,
-        format!("[yupana.policy]\njob_record_dir = {:?}\n", dir),
+        format!("[yupana.policy]\njob_record_dir = {dir:?}\n"),
     )
     .unwrap();
     for value in [
