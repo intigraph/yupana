@@ -111,3 +111,24 @@ fn conflicting_scalars_across_rows_are_refused() {
 fn an_empty_catalogue_is_empty() {
     assert!(decode_poll_policies(&body(&[])).unwrap().is_empty());
 }
+
+#[test]
+fn verification_requires_explicit_consistent_opt_in() {
+    let key = "exemptVerifiedEphemeral";
+    let yes = row(&[(key, "true")]);
+    let no = row(&[(key, "false")]);
+    assert!(decode_poll_policies(&body(&[yes, no])).is_err());
+    assert!(decode_poll_policies(&body(&[row(&[(key, "yes")])])).is_err());
+    let legacy = decode_poll_policies(&body(&[row(&[])])).unwrap().remove(0);
+    assert!(!legacy.exempt_verified_ephemeral);
+    assert!(legacy.applies(Some("eph-task-example"), false));
+    let mut cached = serde_json::to_value(&legacy).unwrap();
+    cached
+        .as_object_mut()
+        .unwrap()
+        .remove("exempt_verified_ephemeral");
+    assert_eq!(
+        serde_json::from_value::<PollPolicy>(cached).unwrap(),
+        legacy
+    );
+}

@@ -591,8 +591,20 @@ status and sleeps" is three predicates. Optional data:
 |---|---|
 | `aegis:backgroundOnly "true"` | Select the command only when the harness runs it as a background task (`tool_input.run_in_background`). |
 | `aegis:exemptAgentPrefix` | Never apply to an agent whose `SHANTY_AGENT` starts with this prefix, for example `eph-`: ephemeral jobs are the sanctioned waiters. |
+| `aegis:exemptVerifiedEphemeral "true"` | Exempt a live job whose recorded session is an ancestor of this hook. Defaults to false. |
 | `aegis:retryAdvice` | The governed "do this instead" text. A default naming auto-merge and ephemeral jobs is rendered when absent. |
 | `aegis:enforcementTier` | `warn` never blocks; `block` enforces even under `advise`. Absent means the ambient mode. |
+
+Prefix and verified exemptions apply independently. To require proof, remove
+the prefix when enabling verification. Only a selected command triggers the
+local check. The hook reads the regular file
+`$SHANTY_ROOT/ephemeral/$SHANTY_AGENT.json` and requires an exact name and
+state `launching`, `live` or `ending`. The recorded `session_process` PID,
+start time and boot UUID must match a hook ancestor on Linux or macOS.
+A workspace path proves nothing. Missing evidence or an unrelated server
+process leaves the rule in force and the message explains why. Agents share
+a Unix user, so this catches mistakes and simple name claims. A user who
+deliberately forges the launcher record can defeat this check.
 
 Predicates are matched against the command with heredoc BODIES removed, so a
 message that mentions `gh run watch` is not a wait. An unterminated heredoc is
