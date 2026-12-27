@@ -475,4 +475,4 @@ fn read_yupana_table(path: &Path) -> Result<Option<toml::Value>> {
 
 #[cfg(test)]
 #[path = "config_test.rs"]
-mod config_test;
+pub(crate) mod config_test;

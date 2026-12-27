@@ -141,6 +141,7 @@ fn evaluate_with(
     let text = strip_heredocs(command);
     let mut refusals = Vec::new();
     let mut blocks = false;
+    // Only opted-in matches consult the hook environment for a job record.
     let proof = std::cell::OnceCell::new();
     for policy in policies
         .iter()
