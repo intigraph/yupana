@@ -2926,14 +2926,34 @@ status and sleeps" is three predicates. Optional data:</p>
 </div>
 <p>Prefix and verified exemptions apply independently. To require proof, remove
 the prefix when enabling verification. Only a selected command triggers the
-local check. The hook reads the regular file
-<code>$SHANTY_ROOT/ephemeral/$SHANTY_AGENT.json</code> and requires an exact name and
-state <code>launching</code>, <code>live</code> or <code>ending</code>. The recorded <code>session_process</code> PID,
-start time and boot UUID must match a hook ancestor on Linux or macOS.
-A workspace path proves nothing. Missing evidence or an unrelated server
-process leaves the rule in force and the message explains why. Agents share
-a Unix user, so this catches mistakes and simple name claims. A user who
-deliberately forges the launcher record can defeat this check.</p>
+local check. Policies that omit the verified exemption skip this check.</p>
+<p>Any launcher can write a Yupana job identity record. Set
+<code>YUPANA_JOB_RECORD_DIR</code> in the hook process environment to an absolute
+directory path. There is no default or working-copy setting. If the variable
+is unset, empty or relative, the hook reads no record.</p>
+<p>Write <code>&lt;agent name&gt;.json</code> directly in that directory. The name may contain
+ASCII letters, digits, hyphens and underscores. Both the directory and the
+regular file must belong to the hook's effective user, with no group or
+other write permission. Neither may be a symbolic link. The file size limit
+is 1 MiB. Supply one JSON object with unique keys, for example</p>
+<pre><code class="language-json">{
+  "identity_version": 1,
+  "name": "worker",
+  "state": "live",
+  "session_process": { "pid": 42, "start": 700, "boot": "boot-uuid" }
+}
+</code></pre>
+<p>All fields shown are required. Additional fields are ignored. The version
+must be the integer <code>1</code>. The string <code>name</code> must match the agent name exactly.
+The string <code>state</code> must be <code>launching</code>, <code>live</code> or <code>ending</code>. The
+<code>session_process</code> object must identify an ancestor of the hook by integer
+process ID (<code>pid</code>), integer start time (<code>start</code>) and boot UUID string
+(<code>boot</code>). Linux uses clock ticks since boot and the kernel boot ID. macOS
+uses microseconds since the Unix epoch and the boot session UUID.</p>
+<p>If any check fails or cannot be performed, the job is unproven and the
+poll rule stays in force. A workspace path alone proves nothing. Processes
+sharing the same user account can forge records, so this check guards
+against mistakes and simple name claims.</p>
 <p>Predicates are matched against the command with heredoc BODIES removed, so a
 message that mentions <code>gh run watch</code> is not a wait. An unterminated heredoc is
 treated as a mis-parse and the whole text is matched. Only commands that
