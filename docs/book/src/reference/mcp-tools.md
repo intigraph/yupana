@@ -18,6 +18,41 @@ yupana serve            # stdio, for a local agent
 yupana serve --http     # streamable-HTTP at http://127.0.0.1:3040/mcp
 ```
 
+## Read-only stdio startup
+
+With `yupana serve --read-only --quiet`, clients normally send `initialize`
+first. Some clients, including AGY 1.6.4, send a discovery probe first.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
+```
+
+Yupana recognizes one such request on the first line only. The line must fit
+within 4096 bytes including the terminating newline. Use exactly the fields
+shown above, with an integer or string ID and an empty object for `params`.
+Yupana replies with the same ID and keeps the stream open.
+
+```json
+{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}
+```
+
+On `-32601`, send `initialize`, wait for its response, then send
+`notifications/initialized` before listing or calling tools. The probe grants
+no access. The 4096-byte limit applies only to probe detection. Larger
+`initialize` requests still reach the normal handshake. Writable stdio and
+HTTP skip probe detection.
+
+To replay both startup sequences offline against the local binary, run this
+from the repository root.
+
+```bash
+cargo test --features mcp --test mcp_stdio
+```
+
+The tests compare the initialization responses and check that both paths
+expose the same seven read-only tools. They also cover buffered input,
+malformed and repeated probes, and tool requests before initialization.
+
 ## Live tools
 
 | Tool | Purpose |
