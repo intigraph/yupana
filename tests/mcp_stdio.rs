@@ -6,15 +6,24 @@ use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const PROBE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}"#;
-const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"offline","version":"1"}}}"#;
+const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"AGY","version":"1.6.4"}}}"#;
 const READY: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
 const LIST: &str = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}"#;
 
 async fn transcript(steps: &[(&str, bool)], success: bool) -> Vec<Value> {
+    run_stdio(steps, success, None).await
+}
+
+async fn run_stdio(steps: &[(&str, bool)], success: bool, tenant: Option<&str>) -> Vec<Value> {
     let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("fixture.rs"), "pub fn local_symbol() {}").unwrap();
+    std::fs::write(dir.path().join("outside.rs"), "pub fn outside() {}").unwrap();
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_yupana"))
         .args(["serve", "--read-only", "--quiet"])
-        .current_dir(dir.path())
+        .args(tenant.into_iter().flat_map(|name| ["--tenant", name]))
+        .current_dir(root)
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -56,20 +65,43 @@ async fn transcript(steps: &[(&str, bool)], success: bool) -> Vec<Value> {
 
 #[tokio::test]
 async fn discovery_falls_back_to_the_same_read_only_handshake() {
+    for tenant in [None, Some("unknown-fixture")] {
+        check_read_only_session(tenant).await;
+    }
+}
+
+async fn check_read_only_session(tenant: Option<&str>) {
     let steps = [
         (PROBE, true),
         (INITIALIZE, true),
         (READY, false),
         (LIST, true),
+        (
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"yupana_status","arguments":{}}}"#,
+            true,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"yupana_ingest","arguments":{"game_id":"demo","faction_id":"blue"}}}"#,
+            true,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"yupana_symbols","arguments":{"file":"../outside.rs"}}}"#,
+            true,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"yupana_symbols","arguments":{"file":"fixture.rs"}}}"#,
+            true,
+        ),
     ];
-    let baseline = transcript(&steps[1..], true).await;
-    let probed = transcript(&steps, true).await;
+    let baseline = run_stdio(&steps[1..], true, tenant).await;
+    let probed = run_stdio(&steps, true, tenant).await;
     assert_eq!(
         probed[0],
         json!({"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}})
     );
     assert_eq!(baseline[0]["id"], 2);
     assert_eq!(baseline[0]["result"]["serverInfo"]["name"], "yupana");
+    assert_eq!(baseline[0]["result"]["protocolVersion"], "2024-11-05");
     assert_eq!(probed[1], baseline[0]);
     for reply in [&baseline[1], &probed[2]] {
         assert_eq!(reply["id"], 3);
@@ -93,6 +125,35 @@ async fn discovery_falls_back_to_the_same_read_only_handshake() {
             ]
         );
     }
+    for calls in [&baseline[2..], &probed[3..]] {
+        // Stdio accepts a session label even without a resident tenant layer.
+        let status = tool_payload(&calls[0], 4);
+        assert_eq!(status["tenant"], tenant.unwrap_or("(single-tenant)"));
+        assert!(status["tenant_layer"].is_null());
+        for (reply, id, message) in [
+            (&calls[1], 5, "tool not found"),
+            (&calls[2], 6, "file must be within the analysis root"),
+        ] {
+            assert_eq!(reply["id"], id);
+            assert_eq!(reply["error"]["code"], -32602);
+            assert_eq!(reply["error"]["message"], message);
+            assert!(reply.get("result").is_none());
+        }
+        // A refused call must leave the initialized session usable.
+        let symbols = tool_payload(&calls[3], 7);
+        assert_eq!(symbols["file"], "fixture.rs");
+        assert_eq!(symbols["count"], 1);
+        assert_eq!(symbols["symbols"][0]["name"], "local_symbol");
+        assert_eq!(symbols["symbols"][0]["tier"], "treesitter");
+    }
+}
+
+fn tool_payload(reply: &Value, id: u64) -> Value {
+    assert_eq!(reply["id"], id);
+    assert!(reply.get("error").is_none(), "{reply}");
+    let result = &reply["result"];
+    assert_eq!(result["isError"], false);
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
 #[tokio::test]
