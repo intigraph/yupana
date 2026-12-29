@@ -18,6 +18,47 @@ yupana serve            # stdio, for a local agent
 yupana serve --http     # streamable-HTTP at http://127.0.0.1:3040/mcp
 ```
 
+## Read-only stdio sessions and tenant labels
+
+Launch `yupana serve --read-only --quiet` in the project directory. For
+`yupana_symbols`, that directory determines which files the session can read.
+Changing `--tenant` changes the label in `yupana_status`. It neither selects
+another directory nor authenticates the caller.
+
+The offline AGY 1.6.4 transcript in the discovery-enabled revision
+(`tests/mcp_stdio.rs`) exercises two startup orders. Direct `initialize`
+works. A first-line `server/discover` with empty object parameters gets
+JSON-RPC error `-32601` (method not found) and the client can still initialize
+on that stream. After `notifications/initialized`, both paths list the same
+seven read-only tools and return the local symbol. Successful discovery was
+therefore unnecessary for the observed reads. The probe error alone says
+nothing about tenant policy. This replay establishes neither a requirement
+for other AGY versions nor probe handling in builds without that handler.
+
+### What the status fields establish
+
+- With no label, `tenant` is `(single-tenant)`. A supplied label is echoed
+  even when unknown. The same behavior holds with explicit
+  `[yupana.tenancy]` limits, which do not register tenant names.
+- Without a usable resident layer, `tenant_layer` is null. A matching daemon
+  can report its active overlays even for an unknown session label.
+  The MCP symbols request to that daemon carries only `file`. The label
+  does not select a tenant overlay or deny local reads.
+- A daemon reporting another root receives no symbol query. Yupana uses the
+  launch directory's transient graph instead. In both sibling directories,
+  relative and absolute paths into the other directory fail with `-32602`.
+  A filename found only in the other directory yields no symbols and the
+  same error code. A subsequent same-name lookup returns the local definition.
+
+These checks cover `yupana_symbols` on separate roots. They provide no
+per-label isolation guarantee inside a shared root. The [daemon](daemon.md)
+has a separate contract for explicitly tenant-scoped requests. For example,
+`/callers?symbol=leaf&tenant=a` returns HTTP 412 without a tenant layer.
+
+Replay the synthetic sessions with
+`cargo test --features mcp --test mcp_stdio_roots`. The daemon fixture
+uses an ephemeral loopback listener and distinct disk and resident symbols.
+
 ## Live tools
 
 | Tool | Purpose |
