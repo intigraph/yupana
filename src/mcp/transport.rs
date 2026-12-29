@@ -7,6 +7,8 @@ use anyhow::Result;
 
 use super::server::YupanaMcpServer;
 
+mod discovery;
+
 /// Serve over stdio (the default agent transport).
 pub async fn run_stdio(
     root: PathBuf,
@@ -23,7 +25,13 @@ pub async fn run_stdio(
     } else {
         server
     };
-    let service = server.serve(stdio()).await?;
+    let (input, mut output) = stdio();
+    let service = if read_only {
+        let input = discovery::handshake_input(input, &mut output).await?;
+        server.serve((input, output)).await?
+    } else {
+        server.serve((input, output)).await?
+    };
     service.waiting().await?;
     Ok(())
 }

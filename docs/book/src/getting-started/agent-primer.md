@@ -48,6 +48,33 @@ Facts carry their actual extraction tier; configured tiers are not measured prec
 MCP needs the `mcp` build feature. The full tool reference lists additional
 feature-gated capabilities; a configured feature does not prove it is compiled.
 
+### Read-only stdio startup
+
+With `yupana serve --read-only --quiet`, clients can start with `initialize`
+as usual. Clients such as AGY 1.6.4 may first send this single JSON-RPC line.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
+```
+
+Previously this closed stdio with “expect initialized request”. Yupana now
+replies with the same ID and keeps stdin open for the stateful handshake.
+
+```json
+{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}
+```
+
+The client must fall back to `initialize`, wait for its response, then send
+`notifications/initialized` before listing or calling tools. The probe grants
+no access. Only an initial newline-terminated request within 4096 bytes with
+an integer or string ID and empty object parameters gets this fallback.
+All other input goes through the existing MCP handshake. HTTP and writable
+stdio are unchanged.
+
+Run `just test --features mcp --test mcp_stdio` to replay both startup paths
+offline, compare the seven read-only tools and check rejected sequences.
+This tests the server transcript independently of a live AGY session.
+
 ## Reading live state
 
 Prime reads local configuration and, with the quipu feature enabled and graph
