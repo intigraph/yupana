@@ -114,6 +114,9 @@ async fn only_the_exact_probe_gets_a_reply() {
         PROBE.replace("discover", "other"),
         PROBE.replace("{}", r#"{"path":"."}"#),
         PROBE.replace("{}", "[]"),
+        PROBE.replace("{}", "null"),
+        r#"["2.0",1,"server/discover",{}]"#.to_owned(),
+        PROBE.replace("1,", "1,\"id\":2,"),
         PROBE.replace(r#""id":1,"#, ""),
         PROBE.replace("2.0", "1.0"),
         PROBE.replace("1,", "null,"),
@@ -122,4 +125,15 @@ async fn only_the_exact_probe_gets_a_reply() {
     ] {
         transcript(&[(&frame, false)], false).await;
     }
+}
+
+#[tokio::test]
+async fn buffered_initialize_survives_discovery() {
+    let probe = PROBE.replace("1,", r#""probe","#);
+    let frames = format!("{probe}\n{INITIALIZE}");
+    let replies = transcript(&[(&frames, true), (READY, true), (LIST, true)], true).await;
+    assert_eq!(replies[0]["id"], "probe");
+    assert_eq!(replies[0]["error"]["code"], -32601);
+    assert_eq!(replies[1]["id"], 2);
+    assert_eq!(replies[2]["id"], 3);
 }

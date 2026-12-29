@@ -28,6 +28,8 @@ pub(super) async fn handshake_input(
         .await?;
     if let Some(probe) = first
         .strip_suffix(b"\n")
+        // Serde also accepts positional arrays for structs.
+        .filter(|line| line.trim_ascii_start().starts_with(b"{"))
         .and_then(|line| serde_json::from_slice::<Probe>(line).ok())
         .filter(|probe| probe.method == "server/discover" && probe.params.is_empty())
     {
