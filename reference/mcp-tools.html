@@ -195,6 +195,29 @@ here become thin clients of the same resident engine.</p>
 yupana serve            # stdio, for a local agent
 yupana serve --http     # streamable-HTTP at http://127.0.0.1:3040/mcp
 </code></pre>
+<h2 id="read-only-stdio-startup"><a class="header" href="#read-only-stdio-startup">Read-only stdio startup</a></h2>
+<p>With <code>yupana serve --read-only --quiet</code>, clients normally send <code>initialize</code>
+first. Some clients, including AGY 1.6.4, send a discovery probe first.</p>
+<pre><code class="language-json">{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
+</code></pre>
+<p>Yupana recognizes one such request on the first line only. The line must fit
+within 4096 bytes including the terminating newline. Use exactly the fields
+shown above, with an integer or string ID and an empty object for <code>params</code>.
+Yupana replies with the same ID and keeps the stream open.</p>
+<pre><code class="language-json">{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}
+</code></pre>
+<p>On <code>-32601</code>, send <code>initialize</code>, wait for its response, then send
+<code>notifications/initialized</code> before listing or calling tools. The probe grants
+no access. The 4096-byte limit applies only to probe detection. Larger
+<code>initialize</code> requests still reach the normal handshake. Writable stdio and
+HTTP skip probe detection.</p>
+<p>To replay both startup sequences offline against the local binary, run this
+from the repository root.</p>
+<pre><code class="language-bash">cargo test --features mcp --test mcp_stdio
+</code></pre>
+<p>The tests compare the initialization responses and check that both paths
+expose the same seven read-only tools. They also cover buffered input,
+malformed and repeated probes, and tool requests before initialization.</p>
 <h2 id="live-tools"><a class="header" href="#live-tools">Live tools</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Tool</th><th>Purpose</th></tr></thead><tbody>
 <tr><td><code>yupana_status</code></td><td>Base ref, tenant, available tiers, Quipu settings</td></tr>
