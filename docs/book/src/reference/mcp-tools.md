@@ -53,6 +53,42 @@ The tests compare the initialization responses and check that both paths
 expose the same seven read-only tools. They also cover buffered input,
 malformed and repeated probes, and tool requests before initialization.
 
+## Read-only stdio sessions and tenant labels
+
+Launch `yupana serve --read-only --quiet` in the project directory. For
+`yupana_symbols`, that directory determines which files the session can read.
+Changing `--tenant` changes the label in `yupana_status`. It neither selects
+another directory nor authenticates the caller.
+
+A `-32601` reply to `server/discover` means the optional method is unavailable.
+It says nothing about tenant access. The two-root fixture repeats each session
+with and without the AGY 1.6.4 probe. After initialization, both sequences
+return the same local symbol and reject paths into the sibling directory.
+
+### What the status fields establish
+
+- With no label, `tenant` is `(single-tenant)`. A supplied label is echoed
+  even when unknown. The same behavior holds with explicit
+  `[yupana.tenancy]` limits, which do not register tenant names.
+- Without a usable resident layer, `tenant_layer` is null. A matching daemon
+  can report its active overlays even for an unknown session label.
+  The MCP symbols request to that daemon carries only `file`. The label
+  does not select a tenant overlay or deny local reads.
+- A daemon reporting another root receives no symbol query. Yupana uses the
+  launch directory's transient graph instead. In both sibling directories,
+  relative and absolute paths into the other directory fail with `-32602`.
+  A filename found only in the other directory yields no symbols and the
+  same error code. A subsequent same-name lookup returns the local definition.
+
+These checks cover `yupana_symbols` on separate roots. They provide no
+per-label isolation guarantee inside a shared root. The [daemon](daemon.md)
+has a separate contract for explicitly tenant-scoped requests. For example,
+`/callers?symbol=leaf&tenant=a` returns HTTP 412 without a tenant layer.
+
+Replay the synthetic sessions with
+`cargo test --features mcp --test mcp_stdio_roots`. The daemon fixture
+uses an ephemeral loopback listener and distinct disk and resident symbols.
+
 ## Live tools
 
 | Tool | Purpose |
