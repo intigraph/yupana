@@ -21,7 +21,26 @@ fn configured() -> tempfile::TempDir {
         "[yupana.github_publication]\nowners = ['Example-Org', 'other-lab']",
     )
     .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = dir.join("config.toml");
+        for entry in file.ancestors().take(4) {
+            let mode = if entry.is_dir() { 0o700 } else { 0o600 };
+            std::fs::set_permissions(entry, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    }
     home
+}
+
+#[cfg(unix)]
+#[test]
+fn writable_settings_cannot_grant_ownership() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = configured();
+    let path = home.path().join(".config/bobbin/config.toml");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o664)).unwrap();
+    refused(home.path(), &request().to_string());
 }
 
 fn invoke(home: &Path, input: &str) -> Output {
