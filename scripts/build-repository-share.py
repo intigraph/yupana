@@ -311,6 +311,10 @@ def github_defaults():
     return "\n".join(lines) + "\n"
 
 
+def package_knowledge(source, rendered):
+    return "\n".join((rendered, alignment_carrier(source), github_defaults()))
+
+
 def verify_github_defaults(export):
     """Refuse incomplete pairs and any extra values attached to these policies."""
     with Path(export).open() as triples:
@@ -423,10 +427,8 @@ batch_size = 64
     spec.loader.exec_module(generator)
     records = json.loads(registry_path.read_text())["records"]
     labels = indexed_labels(binary, database, sorted({record["subject"] for record in records}))
-    knowledge.write_text(
-        generator.render(source, revision, lambda subject: labels.get(subject)) + "\n" + alignment_carrier(source)
-        + "\n" + github_defaults()
-    )
+    rendered = generator.render(source, revision, labels.get)
+    knowledge.write_text(package_knowledge(source, rendered))
     run([binary, "validate", "--shapes", constraints, "--data", knowledge])
     run([binary, "shapes", "load", "repository-knowledge", constraints, "--db", database])
     run([binary, "knot", knowledge, "--db", database])

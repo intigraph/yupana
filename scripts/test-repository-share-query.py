@@ -6,7 +6,7 @@
 
 import importlib.util
 import json
-import shutil
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -94,18 +94,21 @@ class GitHubDefaults(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "GitHub publication defaults"):
                     self.builder.verify_github_defaults(export)
 
-    @unittest.skipUnless(shutil.which("quipu"), "native Quipu CLI required")
+    @unittest.skipUnless(os.environ.get("QUIPU_TEST_BIN"), "native share control requires explicit test artifact")
     def test_offline_share_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             (work / ".bobbin").mkdir()
             (work / ".bobbin/config.toml").write_text(f'[quipu]\nbase_ns = "{A}"\n')
-            (work / "defaults.ttl").write_text(self.builder.github_defaults())
+            binary = os.environ["QUIPU_TEST_BIN"]
+            source = Path(__file__).resolve().parents[1]
+            pointer = f'<{DOC}README.md> <{A}filePath> "README.md" .'
+            (work / "knowledge.ttl").write_text(self.builder.package_knowledge(source, pointer))
 
             def run(*args, db="producer.db"):
-                return self.builder.command(["quipu", *args, "--db", work / db], cwd=work)
+                return self.builder.command([binary, *args, "--db", work / db], cwd=work)
 
-            knowledge = Path(__file__).resolve().parents[1] / "docs/knowledge"
+            knowledge = source / "docs/knowledge"
             # Model the external receiver vocabulary in the isolated fixture.
             (work / "receiver.ttl").write_text(f"""@prefix a: <{A}> .
                 @prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -116,7 +119,7 @@ class GitHubDefaults(unittest.TestCase):
                 a:FixtureDecision a sh:NodeShape ; sh:targetClass a:DecisionRecord .""")
             run("shapes", "load", "receiver", "receiver.ttl")
             run("shapes", "load", "repository-knowledge", knowledge / "repository-knowledge.shapes.ttl")
-            self.builder.register_queries(shutil.which("quipu"), work / "producer.db",
+            self.builder.register_queries(binary, work / "producer.db",
                                           json.loads((knowledge / "stored-queries.json").read_text()))
             (work / "scrub.ttl").write_text(f"""@prefix a: <{A}> .
                 <urn:fixture:scrub> a a:InternalIdentifierPattern ;
@@ -125,9 +128,12 @@ class GitHubDefaults(unittest.TestCase):
                 <{self.builder.GITHUB_DEFAULT}attribution> a:protectedDestination "fixture-owner" .
                 <{self.builder.GITHUB_DEFAULT}consent> a:approval "fixture-token" .""")
             run("knot", "scrub.ttl", "--graph", "urn:quipu:private-release-policy")
-            run("knot", "defaults.ttl")
+            run("validate", "--shapes", knowledge / "repository-knowledge.shapes.ttl", "--data", "knowledge.ttl")
+            run("knot", "knowledge.ttl")
             run("share", "--construct", QUERY, "--turtle", "--output", "share")
-            self.builder.verify_github_defaults(work / "share/export.nt")
+            export = work / "share/export.nt"
+            self.builder.verify_github_defaults(export)
+            self.assertIn(f'<{W3ID}yupana/id/doc/README.md> <{A}filePath> "README.md"', export.read_text())
             run("shapes", "load", "repository-share", "share/shapes.ttl", db="receiver.db")
             imported = json.loads(run("import", "share", db="receiver.db"))
             self.assertEqual(imported["outcome"], "staged", imported)
