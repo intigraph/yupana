@@ -102,6 +102,10 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
         let poll = super::poll_guard::check(&buf, &cmd);
         #[cfg(feature = "quipu")]
         let private = super::private_graph::check_bash(&buf, &cmd);
+        #[cfg(feature = "quipu")]
+        let github = super::github::bash(&buf, &cmd);
+        #[cfg(not(feature = "quipu"))]
+        let github = super::pre_edit::Outcome::Allow;
         #[cfg(not(feature = "quipu"))]
         let private = super::pre_edit::Outcome::Allow;
         // The scope check rides AFTER the record, deliberately: the trace is
@@ -111,7 +115,7 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
         } else {
             // Folded rather than nested: a plane is added by extending this
             // list, not by wrapping the expression one layer deeper.
-            let outcome = [hold, memory, landing, poll, ci, disk, private]
+            let outcome = [hold, memory, landing, poll, ci, disk, private, github]
                 .into_iter()
                 .fold(super::pre_edit::Outcome::Allow, combine_advisories);
             #[cfg(feature = "quipu")]

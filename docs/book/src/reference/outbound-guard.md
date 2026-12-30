@@ -101,3 +101,53 @@ Before claiming production acceptance, observe a refused real-harness fixture
 with zero dispatches, an approved fixture pass, configuration/issuer custody,
 all covered execution paths and a rollback to a documented safe manual path.
 Source tests and a valid signature alone are not installed acceptance.
+
+## Shantytown GitHub publications
+
+With the `quipu` feature, `github_publication::Policies::check` evaluates one
+final GitHub body at a time. A protected dispatcher should obtain the pair
+from a fresh `ProjectionRegistry` and refuse dispatch if unavailable. Resolve
+the actual github.com owner and repository after all indirection. Pass
+`destination: None` for conflicts, missing references or unresolved redirects.
+Recheck before sending each description, review, comment and reply, including
+each inline comment, edit and retry. Dispatch only the checked bytes to that
+destination. Leave human content and existing posts alone.
+
+Project two distinct action policies with targets
+`aegis:ShantytownGitHubAttribution` and `aegis:ShantytownGitHubConsent`.
+Each declares hard class, deny effect, PAG verification and the same exact
+owner names through repeated `protectedDestination` values. The offline
+fixture in `tests/fixtures/github_publication.json` covers all repositories of
+`scbrown` and `intigraph`. Matching ignores ASCII case.
+
+The dispatcher must supply the author recorded for the operation and
+independent evidence from the verified session or original bound job.
+Queued work retains the job author even when a controller delivers it.
+Never construct evidence from tool arguments, ambient credentials, account
+names or the message itself. The final paragraph must occur once, separated
+by a blank line, with the verified name substituted for `AGENT_ID`.
+
+```text
+-- 🤖🏠 Sent by [Shantytown](https://github.com/intigraph/shantytown) agent `AGENT_ID`
+```
+
+Outside the projected owners the footer is forbidden. Refer each exact
+publication to the operator for explicit consent. All external attempts
+currently refuse because no protected service can verify and atomically
+consume that authorization. Existing outbound receipts cannot substitute.
+
+### Hook coverage
+
+Only a managed agent deployment should set
+`[yupana.policy] shantytown_github = true` (default false). Existing mode
+and projection availability still govern hook responses. In enforce mode
+with the projected pair, pre-bash refuses recognized direct `gh pr` and
+`gh issue` publication commands. Pre-mcp checks selected
+`mcp__github__` write tools. Neither input proves the original author.
+A body file, shell default or repository flag also cannot prove the final
+request. Only the protected dispatcher can perform the full check.
+
+Hooks alone leave gaps for scripts, aliases, raw API calls, other connector
+names, browser actions and queued delivery. Projection failures can leave
+hooks advisory. The library does no transport, author lookup or rewriting.
+No managed matcher, policy activation or global mode change ships here.
