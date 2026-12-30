@@ -66,9 +66,51 @@ fn invoke(home: &Path, input: &str) -> Output {
 
 fn refused(home: &Path, input: &str) {
     let out = invoke(home, input);
-    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stdout.is_empty());
     assert!(!String::from_utf8_lossy(&out.stderr).contains("private"));
+}
+
+fn assert_rendered(home: &Path, input: &str, expected: &str) {
+    let mut req = request();
+    req["body"] = json!(input);
+    let out = invoke(home, &req.to_string());
+    assert_eq!(out.status.code(), Some(0), "{input:?}: {out:?}");
+    assert!(out.stderr.is_empty());
+    let reply = json!({"body": expected});
+    assert_eq!(out.stdout, serde_json::to_vec(&reply).unwrap(), "{input:?}");
+}
+
+#[test]
+fn markdown_footer_preserves_internal_crlf_and_trailing_whitespace() {
+    let home = configured();
+    for (input, expected) in [
+        ("private\r\ntext", "private\r\ntext"),
+        ("private text\r\n", "private text"),
+        ("private text \t", "private text \t"),
+    ] {
+        assert_rendered(home.path(), input, &format!("{expected}\n\n{FOOTER}"));
+    }
+}
+
+#[test]
+fn existing_crlf_footer_is_idempotent_only_for_verified_owner() {
+    let home = configured();
+    let body = format!("private text\r\n\r\n{FOOTER}");
+    assert_rendered(home.path(), &body, &body);
+
+    let mut req = request();
+    req["body"] = json!(body);
+    req["repository"] = json!("example-0rg/any.project");
+    refused(home.path(), &req.to_string());
+}
+
+#[test]
+fn duplicate_crlf_footer_is_refused() {
+    let home = configured();
+    let mut req = request();
+    req["body"] = json!(format!("private text\r\n\r\n{FOOTER}\r\n\r\n{FOOTER}"));
+    refused(home.path(), &req.to_string());
 }
 
 #[test]
