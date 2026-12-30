@@ -68,6 +68,8 @@ pub struct Cli {
 /// The available subcommands.
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Check and render a verified Shantytown GitHub publication from stdin.
+    GithubPublication,
     /// Verify compressed metrics archives cover the oldest retained spool row.
     MetricsCheck(crate::metrics_archive::CheckArgs),
     /// Read-only agent orientation and bounded local state.
@@ -318,11 +320,7 @@ enum ExportFormat {
     Turtle,
 }
 impl Cli {
-    /// Load configuration honouring the global `--config` override.
-    ///
-    /// Every command that reads config goes through here, so `--config` is
-    /// honoured uniformly rather than silently ignored on all but a chosen few
-    /// (aegis-ll3p).
+    /// Resolve configuration for commands that support overrides.
     fn load_config(&self, root: &Path) -> anyhow::Result<YupanaConfig> {
         YupanaConfig::resolve(self.config.as_deref(), root).map_err(Into::into)
     }
@@ -335,6 +333,7 @@ impl Cli {
         }
         cli_use::declare_quipu_caller(&self.command); // before dispatch (aegis-tjyhh4)
         match &self.command {
+            Commands::GithubPublication => crate::github_publication::run(),
             Commands::MetricsCheck(args) => args.run(),
             Commands::Prime(args) => prime::run(args, self.json, self.config.as_deref()),
             Commands::ImportScip(args) => args.run(),

@@ -424,7 +424,7 @@ fn explicit_policy_mode(path: &Path) -> Result<Option<crate::policy::Mode>> {
 }
 
 /// Path to the per-user config, if a home directory is resolvable.
-fn user_config_path() -> Option<PathBuf> {
+pub(crate) fn user_config_path() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| {
         PathBuf::from(home)
             .join(".config")

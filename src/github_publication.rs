@@ -1,6 +1,7 @@
 //! Final GitHub send checks for protected Shantytown dispatchers.
 //! Resolve the actual destination and bind the author outside agent input.
 //! Never deserialize authority from the operation being checked.
+#[cfg(feature = "quipu")]
 use crate::errors::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -17,6 +18,7 @@ pub struct Policies {
     owners: BTreeSet<String>,
 }
 
+#[cfg(feature = "quipu")]
 pub(crate) fn fetch(endpoint: &str) -> Result<Option<Policies>> {
     let query = format!(
         r#"PREFIX aegis: <{}>
@@ -34,6 +36,7 @@ SELECT ?policy ?target ?owner ?class ?effect ?point WHERE {{
 }
 
 /// Decode a complete pair, rejecting inconsistent scopes and partial declarations.
+#[cfg(feature = "quipu")]
 pub fn decode(body: &str) -> Result<Option<Policies>> {
     let bad = || Error::Projection("invalid GitHub publication policies".into());
     let value = serde_json::from_str(body).map_err(|_| bad())?;
@@ -50,9 +53,9 @@ pub fn decode(body: &str) -> Result<Option<Policies>> {
             _ => return Err(bad()),
         };
         let policy = get("policy")?;
-        let owner = get("owner")?;
+        let owner = row.get("owner").map(|_| get("owner")).transpose()?;
         if (!id.is_empty() && *id != policy)
-            || !valid_owner(&owner)
+            || owner.as_ref().is_some_and(|s| !valid_owner(s))
             || get("class")? != "hard"
             || get("point")? != "PAG"
             || get("effect")? != "deny"
@@ -60,13 +63,15 @@ pub fn decode(body: &str) -> Result<Option<Policies>> {
             return Err(bad());
         }
         *id = policy;
-        owners.insert(owner.to_ascii_lowercase());
+        if let Some(owner) = owner {
+            owners.insert(owner.to_ascii_lowercase());
+        }
     }
     let [(attribution, owners), (consent, other)] = pair;
-    if owners.is_empty() && other.is_empty() {
+    if attribution.is_empty() && consent.is_empty() {
         return Ok(None);
     }
-    if owners != other || attribution == consent {
+    if attribution.is_empty() || consent.is_empty() || owners != other || attribution == consent {
         return Err(bad());
     }
     Ok(Some(Policies {
@@ -174,6 +179,9 @@ impl Policies {
     }
 }
 
-#[cfg(test)]
+mod dispatcher;
+pub(crate) use dispatcher::run;
+
+#[cfg(all(test, feature = "quipu"))]
 #[path = "github_publication_test.rs"]
 mod tests;

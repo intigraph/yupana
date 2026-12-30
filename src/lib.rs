@@ -63,7 +63,6 @@ pub mod export;
 pub mod exposure_cache;
 pub mod extract;
 pub mod git;
-#[cfg(feature = "quipu")]
 pub mod github_publication;
 /// The golden-path conformance guard (FR-40..FR-42): blessed-trajectory
 /// projections and the plan/progress conformance verdict under gp-grammar/1.

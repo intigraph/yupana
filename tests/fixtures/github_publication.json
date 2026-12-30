@@ -9,7 +9,7 @@
           "value": "aegis:ShantytownGitHubAttribution"
         },
         "owner": {
-          "value": "scbrown"
+          "value": "example-org"
         },
         "effect": {
           "value": "deny"
@@ -29,7 +29,7 @@
           "value": "aegis:ShantytownGitHubAttribution"
         },
         "owner": {
-          "value": "intigraph"
+          "value": "sample-lab"
         },
         "effect": {
           "value": "deny"
@@ -49,7 +49,7 @@
           "value": "aegis:ShantytownGitHubConsent"
         },
         "owner": {
-          "value": "scbrown"
+          "value": "example-org"
         },
         "effect": {
           "value": "deny"
@@ -69,7 +69,7 @@
           "value": "aegis:ShantytownGitHubConsent"
         },
         "owner": {
-          "value": "intigraph"
+          "value": "sample-lab"
         },
         "effect": {
           "value": "deny"

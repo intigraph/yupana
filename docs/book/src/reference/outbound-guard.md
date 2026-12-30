@@ -101,3 +101,40 @@ Before claiming production acceptance, observe a refused real-harness fixture
 with zero dispatches, an approved fixture pass, configuration/issuer custody,
 all covered execution paths and a rollback to a documented safe manual path.
 Source tests and a valid signature alone are not installed acceptance.
+
+## Shantytown GitHub publication
+
+A protected Shantytown controller invokes `yupana github-publication` directly
+for each agent-authored PR or issue description, comment, review or reply,
+including edits and queued retries. Leave human text alone. The command makes
+no network requests. Other commands and existing approval guards still apply.
+
+The binary embeds the same owner-neutral default pair as the repository
+pendant. Set exact owner names in the controller user's
+`$HOME/.config/bobbin/config.toml` under a trusted absolute home directory.
+
+```toml
+[yupana.github_publication]
+owners = ["example-org", "example-lab"]
+```
+
+Use a regular file without symlinks. On Unix the file and directories through
+the home directory must belong to the home owner and disallow group and other
+writes. Checkout settings and CLI overrides cannot grant authority. Matching
+ignores ASCII case and covers every repository for each owner. Outside that
+set, including absent or invalid settings, refer each send to the operator.
+There is no one-use consent consumer, so these attempts always fail.
+
+Pass one JSON object of at most 1 MiB on stdin and close the stream.
+
+```json
+{"repository_id":123,"repository":"example-org/project","operation":"comment","target":"issue:42","agent":"job-7","body":"Thanks."}
+```
+
+The controller must verify the positive repository ID, canonical GitHub
+destination, operation and target, bind the original agent from its session
+or job record, and protect HOME and the executable. Never forward untrusted
+requests directly. The command cannot authenticate its caller. Send only the
+returned JSON object's `body` on exit zero for that exact request. It ends
+with one separate attribution paragraph. A conflicting or duplicate footer,
+any error, or missing or malformed output blocks the send.
