@@ -2156,6 +2156,37 @@ from the repository root.</p>
 <p>The tests compare the initialization responses and check that both paths
 expose the same seven read-only tools. They also cover buffered input,
 malformed and repeated probes, and tool requests before initialization.</p>
+<h2 id="read-only-stdio-sessions-and-tenant-labels"><a class="header" href="#read-only-stdio-sessions-and-tenant-labels">Read-only stdio sessions and tenant labels</a></h2>
+<p>Launch <code>yupana serve --read-only --quiet</code> in the project directory. For
+<code>yupana_symbols</code>, that directory determines which files the session can read.
+Changing <code>--tenant</code> changes the label in <code>yupana_status</code>. It neither selects
+another directory nor authenticates the caller.</p>
+<p>A <code>-32601</code> reply to <code>server/discover</code> means the optional method is unavailable.
+It says nothing about tenant access. The two-root fixture repeats each session
+with and without the AGY 1.6.4 probe. After initialization, both sequences
+return the same local symbol and reject paths into the sibling directory.</p>
+<h3 id="what-the-status-fields-establish"><a class="header" href="#what-the-status-fields-establish">What the status fields establish</a></h3>
+<ul>
+<li>With no label, <code>tenant</code> is <code>(single-tenant)</code>. A supplied label is echoed
+even when unknown. The same behavior holds with explicit
+<code>[yupana.tenancy]</code> limits, which do not register tenant names.</li>
+<li>Without a usable resident layer, <code>tenant_layer</code> is null. A matching daemon
+can report its active overlays even for an unknown session label.
+The MCP symbols request to that daemon carries only <code>file</code>. The label
+does not select a tenant overlay or deny local reads.</li>
+<li>A daemon reporting another root receives no symbol query. Yupana uses the
+launch directory's transient graph instead. In both sibling directories,
+relative and absolute paths into the other directory fail with <code>-32602</code>.
+A filename found only in the other directory yields no symbols and the
+same error code. A subsequent same-name lookup returns the local definition.</li>
+</ul>
+<p>These checks cover <code>yupana_symbols</code> on separate roots. They provide no
+per-label isolation guarantee inside a shared root. The <a href="reference/daemon.html">daemon</a>
+has a separate contract for explicitly tenant-scoped requests. For example,
+<code>/callers?symbol=leaf&amp;tenant=a</code> returns HTTP 412 without a tenant layer.</p>
+<p>Replay the synthetic sessions with
+<code>cargo test --features mcp --test mcp_stdio_roots</code>. The daemon fixture
+uses an ephemeral loopback listener and distinct disk and resident symbols.</p>
 <h2 id="live-tools"><a class="header" href="#live-tools">Live tools</a></h2>
 <div class="table-wrapper"><table><thead><tr><th>Tool</th><th>Purpose</th></tr></thead><tbody>
 <tr><td><code>yupana_status</code></td><td>Base ref, tenant, available tiers, Quipu settings</td></tr>
