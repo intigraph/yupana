@@ -32,6 +32,8 @@ mod delegate_line;
 mod disk_guard;
 #[cfg(feature = "quipu")]
 mod disk_record;
+#[cfg(feature = "quipu")]
+mod github;
 /// The governed landing policy's I/O half — evidence gathering and the hook
 /// outcome. UNGATED like `memory_guard`: it carries its own no-op for a build
 /// without the projection, so the pre-bash chain has one shape in every build.

@@ -38,6 +38,7 @@ impl ProjectionRegistry {
             hold_policies: self.hold_policies.clone(),
             poll_policies: self.poll_policies.clone(),
             private_policies: self.private_policies.clone(),
+            github_policies: self.github_policies.clone(),
             hook_advice: self.hook_advice.clone(),
             trajectory_policies: self.trajectory_policies.clone(),
             admission_policies: self.admission_policies.clone(),
@@ -61,6 +62,7 @@ impl ProjectionRegistry {
         self.hold_policies = cached.hold_policies;
         self.poll_policies = cached.poll_policies;
         self.private_policies = cached.private_policies;
+        self.github_policies = cached.github_policies;
         self.hook_advice = cached.hook_advice;
         self.trajectory_policies = cached.trajectory_policies;
         self.admission_policies = cached.admission_policies;

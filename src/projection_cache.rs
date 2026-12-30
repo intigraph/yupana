@@ -98,6 +98,9 @@ pub struct CachedProjection {
     /// Missing on projections predating the private graph guard.
     #[serde(default)]
     pub private_policies: Option<Vec<crate::project_private::PrivatePolicy>>,
+    /// Projected GitHub publication rules for agent deployments.
+    #[serde(default)]
+    pub github_policies: Option<crate::github_publication::Policies>,
     /// Advisory declarations are absent from older projections.
     #[serde(default)]
     pub hook_advice: Vec<crate::project_hook_authoring::HookAdvice>,

@@ -209,6 +209,8 @@ pub struct ProjectionRegistry {
     pub(crate) poll_policies: Vec<crate::project_poll::PollPolicy>,
     /// Missing on projections predating the private graph guard.
     pub(crate) private_policies: Option<Vec<crate::project_private::PrivatePolicy>>,
+    /// Projected GitHub publication rules for agent deployments.
+    pub github_policies: Option<crate::github_publication::Policies>,
     pub(crate) hook_advice: Vec<crate::project_hook_authoring::HookAdvice>,
     pub(crate) trajectory_policies: Option<Vec<crate::project_trajectory::TrajectoryPolicy>>,
     pub(crate) admission_policies: Option<Vec<crate::project_admission::ProjectedAdmission>>,
@@ -281,6 +283,7 @@ impl ProjectionRegistry {
             hold_policies: Vec::new(),
             poll_policies: Vec::new(),
             private_policies: None,
+            github_policies: None,
             hook_advice: Vec::new(),
             trajectory_policies: None,
             admission_policies: None,
@@ -356,6 +359,12 @@ impl ProjectionRegistry {
                     self.hook_advice,
                 ) = command_policies;
                 self.private_policies = Some(private);
+                // An unavailable agent-only catalogue must not disable unrelated guards.
+                self.github_policies = crate::github_publication::fetch(&self.endpoint)
+                    .unwrap_or_else(|_| {
+                        eprintln!("yupana: GitHub publication policies unavailable");
+                        None
+                    });
                 self.landing_policies = Some(landing_policies);
                 self.trajectory_policies = Some(trajectory_policies);
                 self.admission_policies = Some(admission_policies);
