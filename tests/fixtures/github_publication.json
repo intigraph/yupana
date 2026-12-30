@@ -1,0 +1,86 @@
+{
+  "results": {
+    "bindings": [
+      {
+        "policy": {
+          "value": "urn:example:github:attribution"
+        },
+        "target": {
+          "value": "aegis:ShantytownGitHubAttribution"
+        },
+        "owner": {
+          "value": "scbrown"
+        },
+        "effect": {
+          "value": "deny"
+        },
+        "point": {
+          "value": "PAG"
+        },
+        "class": {
+          "value": "hard"
+        }
+      },
+      {
+        "policy": {
+          "value": "urn:example:github:attribution"
+        },
+        "target": {
+          "value": "aegis:ShantytownGitHubAttribution"
+        },
+        "owner": {
+          "value": "intigraph"
+        },
+        "effect": {
+          "value": "deny"
+        },
+        "point": {
+          "value": "PAG"
+        },
+        "class": {
+          "value": "hard"
+        }
+      },
+      {
+        "policy": {
+          "value": "urn:example:github:consent"
+        },
+        "target": {
+          "value": "aegis:ShantytownGitHubConsent"
+        },
+        "owner": {
+          "value": "scbrown"
+        },
+        "effect": {
+          "value": "deny"
+        },
+        "point": {
+          "value": "PAG"
+        },
+        "class": {
+          "value": "hard"
+        }
+      },
+      {
+        "policy": {
+          "value": "urn:example:github:consent"
+        },
+        "target": {
+          "value": "aegis:ShantytownGitHubConsent"
+        },
+        "owner": {
+          "value": "intigraph"
+        },
+        "effect": {
+          "value": "deny"
+        },
+        "point": {
+          "value": "PAG"
+        },
+        "class": {
+          "value": "hard"
+        }
+      }
+    ]
+  }
+}

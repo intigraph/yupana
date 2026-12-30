@@ -209,6 +209,8 @@ pub struct ProjectionRegistry {
     pub(crate) poll_policies: Vec<crate::project_poll::PollPolicy>,
     /// Missing on projections predating the private graph guard.
     pub(crate) private_policies: Option<Vec<crate::project_private::PrivatePolicy>>,
+    /// Projected GitHub publication rules for agent deployments.
+    pub github_policies: Option<crate::github_publication::Policies>,
     pub(crate) hook_advice: Vec<crate::project_hook_authoring::HookAdvice>,
     pub(crate) trajectory_policies: Option<Vec<crate::project_trajectory::TrajectoryPolicy>>,
     pub(crate) admission_policies: Option<Vec<crate::project_admission::ProjectedAdmission>>,
@@ -281,6 +283,7 @@ impl ProjectionRegistry {
             hold_policies: Vec::new(),
             poll_policies: Vec::new(),
             private_policies: None,
+            github_policies: None,
             hook_advice: Vec::new(),
             trajectory_policies: None,
             admission_policies: None,
@@ -353,6 +356,7 @@ impl ProjectionRegistry {
                     self.hold_policies,
                     self.poll_policies,
                     private,
+                    self.github_policies,
                     self.hook_advice,
                 ) = command_policies;
                 self.private_policies = Some(private);

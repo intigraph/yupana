@@ -125,6 +125,7 @@ pub type CommandPolicies = (
     Vec<HoldPolicy>,
     Vec<crate::project_poll::PollPolicy>,
     Vec<crate::project_private::PrivatePolicy>,
+    Option<crate::github_publication::Policies>,
     Vec<crate::project_hook_authoring::HookAdvice>,
 );
 
@@ -135,6 +136,7 @@ pub fn fetch_command_policies(endpoint: &str) -> Result<CommandPolicies> {
         fetch_hold_policies(endpoint)?,
         crate::project_poll::fetch_poll_policies(endpoint)?,
         crate::project_private::fetch(endpoint)?,
+        crate::github_publication::fetch(endpoint)?,
         crate::project_hook_authoring::fetch(endpoint)?,
     ))
 }
