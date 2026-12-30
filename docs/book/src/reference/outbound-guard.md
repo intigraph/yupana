@@ -143,7 +143,7 @@ Only a managed agent deployment should set
 and projection availability still govern hook responses. In enforce mode
 with the projected pair, pre-bash refuses recognized direct `gh pr` and
 `gh issue` publication commands. Pre-mcp checks selected
-`mcp__github__` write tools. Neither input proves the original author.
+`mcp__github__` and `mcp__codex_apps__github_` write tools. Neither input proves the original author.
 A body file, shell default or repository flag also cannot prove the final
 request. Only the protected dispatcher can perform the full check.
 

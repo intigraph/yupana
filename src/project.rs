@@ -356,10 +356,15 @@ impl ProjectionRegistry {
                     self.hold_policies,
                     self.poll_policies,
                     private,
-                    self.github_policies,
                     self.hook_advice,
                 ) = command_policies;
                 self.private_policies = Some(private);
+                // An unavailable agent-only catalogue must not disable unrelated guards.
+                self.github_policies = crate::github_publication::fetch(&self.endpoint)
+                    .unwrap_or_else(|_| {
+                        eprintln!("yupana: GitHub publication policies unavailable");
+                        None
+                    });
                 self.landing_policies = Some(landing_policies);
                 self.trajectory_policies = Some(trajectory_policies);
                 self.admission_policies = Some(admission_policies);

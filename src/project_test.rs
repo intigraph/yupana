@@ -622,6 +622,8 @@ fn stub_quipu(serve: usize) -> String {
             // over it — keep it that way.
             let body = if request.contains("harness-hook") {
                 r#"{"results":{"bindings":[{"policy":{"value":"urn:hooks"}}]}}"#.to_string()
+            } else if request.contains("aegis:ShantytownGitHub") {
+                include_str!("../tests/fixtures/github_publication.json").to_string()
             } else if request.contains("aegis:TextRule")
                 || request.contains("/ontology/TextRule>")
                 || request.contains("candidateSource")
@@ -630,7 +632,6 @@ fn stub_quipu(serve: usize) -> String {
                 || request.contains("aegis:HeavyBuildCommand")
                 || request.contains("aegis:StatusPollCommand")
                 || request.contains("aegis:PrivateGraphWrite")
-                || request.contains("aegis:ShantytownGitHub")
                 || request.contains("aegis:landingPolicy")
                 || request.contains("session-trajectory")
                 || request.contains("landing-admission")
@@ -803,6 +804,7 @@ fn a_successful_refresh_persists_the_projection_for_the_next_process() {
     let served = crate::projection_cache::load_servable(&cache, &endpoint, 3600, 9_010).unwrap();
     assert_eq!(served.written_at, 9_000);
     assert_eq!(served.private_policies, Some(vec![]));
+    assert!(served.github_policies.is_some());
     assert_eq!(served.hook_advice[0].id, "urn:hooks");
     assert_eq!(
         served.policies.len(),

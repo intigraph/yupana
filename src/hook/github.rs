@@ -17,7 +17,7 @@ pub(super) fn bash(payload: &str, command: &str) -> Outcome {
     }
     // Repository flags, local remotes and file references cannot prove final bytes or destination.
     let input: Value = serde_json::from_str(payload).unwrap_or_default();
-    check(&input, None)
+    check(&input, None, "")
 }
 
 fn gh_send(words: &[String]) -> bool {
@@ -56,38 +56,61 @@ pub(super) fn mcp(payload: &str) -> Outcome {
     let Ok(input) = serde_json::from_str::<Value>(payload) else {
         return Outcome::Allow;
     };
-    let Some(tool) = input["tool_name"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("mcp__github__"))
-    else {
+    let Some(name) = input["tool_name"].as_str() else {
         return Outcome::Allow;
     };
     let args = &input["tool_input"];
-    let send = match tool {
-        "create_pull_request"
-        | "create_issue"
-        | "add_issue_comment"
-        | "create_pull_request_review"
-        | "add_comment_to_pending_review"
-        | "submit_pending_pull_request_review"
-        | "add_reply_to_pull_request_comment"
-        | "update_issue_comment" => true,
-        "update_pull_request" | "update_issue" => args.get("body").is_some(),
-        "issue_write" => args["method"] == "create" || args.get("body").is_some(),
-        "pull_request_review_write" => {
-            matches!(args["method"].as_str(), Some("create" | "submit_pending"))
+    let (destination, body) = if let Some(tool) = name.strip_prefix("mcp__codex_apps__github_") {
+        // The base repository receives a PR, regardless of head_repo.
+        let (repository, text) = match tool {
+            "create_issue" | "create_pull_request" => ("repository_full_name", "body"),
+            "update_issue" | "update_pull_request" if args.get("body").is_some() => {
+                ("repository_full_name", "body")
+            }
+            "add_review_to_pr" => ("repo_full_name", "review"),
+            "add_comment_to_issue"
+            | "reply_to_review_comment"
+            | "update_issue_comment"
+            | "update_review_comment" => ("repo_full_name", "comment"),
+            _ => return Outcome::Allow,
+        };
+        (
+            args[repository]
+                .as_str()
+                .and_then(|slug| slug.split_once('/')),
+            args[text].as_str(),
+        )
+    } else if let Some(tool) = name.strip_prefix("mcp__github__") {
+        let send = match tool {
+            "create_pull_request"
+            | "create_issue"
+            | "add_issue_comment"
+            | "create_pull_request_review"
+            | "add_comment_to_pending_review"
+            | "submit_pending_pull_request_review"
+            | "add_reply_to_pull_request_comment"
+            | "update_issue_comment" => true,
+            "update_pull_request" | "update_issue" => args.get("body").is_some(),
+            "issue_write" => args["method"] == "create" || args.get("body").is_some(),
+            "pull_request_review_write" => {
+                matches!(args["method"].as_str(), Some("create" | "submit_pending"))
+            }
+            _ => false,
+        };
+        if !send {
+            return Outcome::Allow;
         }
-        _ => false,
-    };
-    if !send {
+        (
+            args["owner"].as_str().zip(args["repo"].as_str()),
+            args["body"].as_str(),
+        )
+    } else {
         return Outcome::Allow;
-    }
-    // These adapters address owner/repo directly. Never extract an author
-    // or an approval from tool arguments, even when the footer looks valid.
-    check(&input, Some(args))
+    };
+    check(&input, destination, body.unwrap_or_default())
 }
 
-fn check(input: &Value, args: Option<&Value>) -> Outcome {
+fn check(input: &Value, destination: Option<(&str, &str)>, body: &str) -> Outcome {
     let root = input["cwd"].as_str().map_or_else(
         || std::env::current_dir().unwrap_or_default(),
         std::path::PathBuf::from,
@@ -109,15 +132,20 @@ fn check(input: &Value, args: Option<&Value>) -> Outcome {
         return Outcome::Allow;
     };
     let request = Publication {
-        destination: args.and_then(|a| Some((a["owner"].as_str()?, a["repo"].as_str()?))),
+        queued: false,
+        destination,
         author: "",
-        body: args.and_then(|a| a["body"].as_str()).unwrap_or_default(),
+        body,
     };
-    let reason = match rules.check(&request,None) {
-        Ok(())=>return Outcome::Allow,
-        Err(Refusal::ExternalAttribution|Refusal::OperatorConsent)=>"external GitHub publication requires operator approval for this send and no attribution",
-        Err(Refusal::Destination)=>"unverified GitHub destination, refer to operator",
-        Err(Refusal::Identity|Refusal::Attribution)=>"GitHub publication requires verified agent attribution",
+    let reason = match rules.check(&request, None) {
+        Ok(()) => return Outcome::Allow,
+        Err(Refusal::ExternalAttribution | Refusal::OperatorConsent) => {
+            "External GitHub publication requires one-use operator consent and no attribution"
+        }
+        Err(Refusal::Destination) => "Unverified GitHub destination, refer to operator",
+        Err(Refusal::Identity | Refusal::Attribution) => {
+            "GitHub publication requires verified agent attribution"
+        }
     };
     if mode == Mode::Enforce {
         Outcome::Deny(reason.into())

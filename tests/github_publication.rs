@@ -122,3 +122,21 @@ fn bash_only_recognized_sends() {
         );
     }
 }
+
+#[test]
+fn connector_routes_by_destination_not_fork() {
+    let out = hook(
+        true,
+        "enforce",
+        "mcp__codex_apps__github_create_pull_request",
+        &json!({"repository_full_name":"elsewhere/base","head_repo":"scbrown/fork","body":"sensitive"}),
+    );
+    assert!(out.contains("operator") && out.contains("deny"), "{out}");
+    let out = hook(
+        true,
+        "enforce",
+        "mcp__codex_apps__github_reply_to_review_comment",
+        &json!({"repo_full_name":"scbrown/repo","comment":"sensitive"}),
+    );
+    assert!(out.contains("attribution") && out.contains("deny"), "{out}");
+}

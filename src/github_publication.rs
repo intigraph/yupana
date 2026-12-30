@@ -101,6 +101,8 @@ pub struct Publication<'a> {
     pub destination: Option<(&'a str, &'a str)>,
     /// Final text after all rendering and editing.
     pub body: &'a str,
+    /// Queued controller sends must use the original job binding.
+    pub queued: bool,
     /// Author recorded on this publication.
     pub author: &'a str,
 }
@@ -147,8 +149,10 @@ impl Policies {
                 Refusal::OperatorConsent
             });
         }
-        let Some(Author::Session(name) | Author::BoundJob(name)) = evidence else {
-            return Err(Refusal::Identity);
+        let name = match evidence {
+            Some(Author::BoundJob(name)) => name,
+            Some(Author::Session(name)) if !request.queued => name,
+            _ => return Err(Refusal::Identity),
         };
         if name != request.author
             || name.len() > 128

@@ -7,6 +7,7 @@ const TEXT: &str = "private message\n\n-- 🤖🏠 Sent by [Shantytown](https://
 fn send(owner: &str, body: &str, evidence: Option<Author<'_>>) -> std::result::Result<(), Refusal> {
     decode(FIXTURE).unwrap().unwrap().check(
         &Publication {
+            queued: false,
             destination: Some((owner, "any.repo-2")),
             body,
             author: "agent-7",
@@ -71,6 +72,7 @@ fn trusted_binding_and_resolved_target_required() {
     let rules = decode(FIXTURE).unwrap().unwrap();
     for author in ["", "a\nb", "a`", "../bad", "has space"] {
         let mut request = Publication {
+            queued: false,
             destination: None,
             body: TEXT,
             author,
@@ -93,12 +95,32 @@ fn projection_is_a_pair_and_owners_are_data() {
         .unwrap()
         .unwrap();
     let request = Publication {
+        queued: false,
         destination: Some(("OTHER", "repo")),
         body: TEXT,
         author: "agent-7",
     };
     assert_eq!(
         rules.check(&request, Some(Author::Session("agent-7"))),
+        Ok(())
+    );
+}
+
+#[test]
+fn queued_delivery_cannot_use_the_ambient_session() {
+    let rules = decode(FIXTURE).unwrap().unwrap();
+    let request = Publication {
+        queued: true,
+        destination: Some(("intigraph", "repo")),
+        body: TEXT,
+        author: "agent-7",
+    };
+    assert_eq!(
+        rules.check(&request, Some(Author::Session("agent-7"))),
+        Err(Identity)
+    );
+    assert_eq!(
+        rules.check(&request, Some(Author::BoundJob("agent-7"))),
         Ok(())
     );
 }
