@@ -188,6 +188,14 @@ the way a language server reacts to a keystroke. The agent's edit tool call <em>
 the change event; a harness hook feeds it to Yupana, and Yupana replies inline — no
 tool call for the agent to remember.</p>
 <p>For Claude Code this uses <a href="https://docs.claude.com/en/docs/claude-code/hooks">hooks</a>.</p>
+<p>Every hook line below starts with <code>command -v yupana &gt;/dev/null 2&gt;&amp;1 || exit 0;</code>
+so a host where yupana is not installed runs the hook and hears nothing, instead
+of a <code>yupana: command not found</code> line on every tool call. <code>yupana hooks install</code>
+writes the lines in this form. A hook that has no verdict prints nothing and
+exits <code>0</code>; its diagnostics go to the hook log, which <code>yupana status</code> shows, and
+a state the operator must know (the guard is not enforcing its governed policy,
+the Quipu credential is missing) is said once, at session start. See
+<a href="../reference/policy-guard.html#no-verdict-no-output">No verdict, no output</a>.</p>
 <h2 id="post-edit-advisory-available-now"><a class="header" href="#post-edit-advisory-available-now">Post-edit advisory (available now)</a></h2>
 <p><code>yupana hook post-edit</code> reads the <code>PostToolUse</code> payload on stdin and, when the
 edited file has symbols called from <em>other</em> files, returns a cross-file
@@ -199,7 +207,7 @@ blast-radius advisory as injected context.</p>
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "yupana hook post-edit" }
+          { "type": "command", "command": "command -v yupana &gt;/dev/null 2&gt;&amp;1 || exit 0; out=$(yupana hook post-edit) || exit 0; printf %s \"$out\"" }
         ]
       }
     ]
@@ -256,7 +264,7 @@ injected twice.</p>
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "yupana hook session-start", "timeout": 15 }
+          { "type": "command", "command": "command -v yupana &gt;/dev/null 2&gt;&amp;1 || exit 0; out=$(yupana hook session-start) || exit 0; printf %s \"$out\"", "timeout": 15 }
         ]
       }
     ]
@@ -274,7 +282,7 @@ can act on. Blocking is <strong>opt-in and off by default</strong>.</p>
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "yupana hook pre-edit", "timeout": 5 }
+          { "type": "command", "command": "command -v yupana &gt;/dev/null 2&gt;&amp;1 || exit 0; out=$(yupana hook pre-edit) || exit 0; printf %s \"$out\"", "timeout": 5 }
         ]
       }
     ]
@@ -308,7 +316,7 @@ never violations. See
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "yupana hook pre-bash", "timeout": 5 }
+          { "type": "command", "command": "command -v yupana &gt;/dev/null 2&gt;&amp;1 || exit 0; out=$(yupana hook pre-bash) || exit 0; printf %s \"$out\"", "timeout": 5 }
         ]
       }
     ]
