@@ -13,11 +13,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 from release_forge import releases
 from repository_identity import repository_identity
 from repository_share_diagnostics import report_failure
 MEMBERS = {"export.nt", "export.ttl", "payload.nq", "manifest.json", "manifest.ttl", "shapes.ttl", "queries.ttl"}
+# Seconds between attempts of one read-only forge call; the last failure raises.
+READ_PAUSES = (5, 10, 20, 40)
 
 
 def command(args):
@@ -26,6 +29,24 @@ def command(args):
     except subprocess.CalledProcessError as error:
         report_failure(error)
         raise
+
+
+def read_release(args, folder=None, pauses=READ_PAUSES, pause=time.sleep):
+    """Retry a read-only forge call, so one dropped connection cannot fail a release.
+
+    Reads only: an upload has an uncertain outcome after an error and must never
+    come through here. A download gives its folder, emptied before each retry
+    because the forge refuses to write over a partial file.
+    """
+    for delay in pauses:
+        try:
+            return command(args)
+        except subprocess.CalledProcessError:
+            pause(delay)
+            if folder is not None:
+                shutil.rmtree(folder)
+                folder.mkdir()
+    return command(args)
 
 
 def digest(path):
@@ -154,7 +175,7 @@ def publish(tag, revision, output):
         names = sorted(p.name for p in prepared.iterdir())
         if held():
             raise ValueError("publication held after preparation")
-        present = forge.asset_names(command(forge.view_assets(tag))) & set(names)
+        present = forge.asset_names(read_release(forge.view_assets(tag))) & set(names)
         if present and present != set(names):
             raise ValueError("partial publication; explicit reconciliation required")
         # Retain before the one-way upload. No --clobber and no automatic retry
@@ -166,7 +187,7 @@ def publish(tag, revision, output):
             command(forge.upload(tag, [output / name for name in names]))
         downloaded = private / "downloaded"
         downloaded.mkdir()
-        command(forge.download(tag, downloaded, names))
+        read_release(forge.download(tag, downloaded, names), downloaded)
         for name in names:
             if (downloaded / name).read_bytes() != (output / name).read_bytes():
                 raise ValueError("existing or newly published asset differs; never overwrite")
