@@ -63,8 +63,7 @@ impl Cli {
         let hook_log = crate::hook_log::path();
         let hook_lines = hook_log
             .as_deref()
-            .map(|p| crate::hook_log::tail(p, 5))
-            .unwrap_or_default();
+            .map_or_default(|p| crate::hook_log::tail(p, 5));
         #[cfg(feature = "quipu")]
         let auth = crate::quipu_auth::status(&config.quipu.endpoint);
         #[cfg(not(feature = "quipu"))]
