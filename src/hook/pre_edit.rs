@@ -301,26 +301,17 @@ fn guard_inner(
     } else {
         // NOT MEASURED. Allowing is still the contract — the guard is fail-open by
         // design and a language we cannot parse must not brick an agent's edits.
-        // But allowing SILENTLY is the defect: an unparseable file and a
-        // genuinely-clean edit produced identical empty stdout, so a rule that
-        // could not be evaluated looked exactly like a rule that passed. Say it
-        // instead. Rate-limited to once per session by the same gate the
-        // fail-open notice uses, because a per-edit message would be scrolled
-        // past and then ignored.
+        // A rule that could not be evaluated must still not look like a rule
+        // that passed, so the decline is RECORDED — the `unmeasured` rule tag on
+        // the guard record, an `unmeasured` metric and a hook-log line — but it is
+        // not said in the agent's pane: there is no verdict to say.
         let reason = reply
             .reason
             .clone()
             .unwrap_or_else(|| "unmeasured".to_string());
         eprintln!("yupana: blast radius UNMEASURED for `{rel}`: {reason}");
-        return Decision::ruled(
-            Outcome::Notify(format!(
-                "yupana: blast-radius rules were NOT EVALUATED for `{rel}` — \
-                 {reason}. The edit is allowed (the guard fails open), but \
-                 tenant `{tenant}`'s ceilings did not apply to it. Treat this \
-                 file as UNGUARDED by blast radius, not as within limits."
-            )),
-            "unmeasured",
-        );
+        let _ = super::unknown_quietly("unmeasured", format!("{tenant}: {reason}"));
+        return Decision::ruled(Outcome::Allow, "unmeasured");
     };
 
     let verdict = match scope.check_blast(radius, &rel, tenant) {
@@ -331,23 +322,12 @@ fn guard_inner(
         None => Outcome::Allow.into(),
     };
 
-    // DAEMON EXPECTED BUT DOWN — the cheapest-bypass scenario the daemon exists to
-    // prevent. Always log it; and when the edit is otherwise ALLOWED, surface it to
-    // the model once per session, because an allowed edit while the resident guard
-    // is down is exactly the silent bypass we must not let pass quietly. A Deny wins
-    // (blocking the edit is the priority; the daemon-down stays on stderr); an
-    // UNMEASURED Notify already returned above. The fail-open is intact: the edit was
-    // still guarded, by the transient rebuild.
+    // DAEMON EXPECTED BUT DOWN. The edit WAS guarded, by the transient rebuild:
+    // no verdict changed, so the daemon's absence is a diagnostic (hook log,
+    // metric, `yupana status`), not a line in the agent's pane.
     if let Some(reason) = daemon_absent {
         eprintln!("yupana: resident guard daemon EXPECTED but unusable: {reason}");
-        if matches!(verdict.outcome, Outcome::Allow) {
-            return Outcome::Notify(format!(
-                "yupana: the resident guard daemon is DOWN ({reason}). This edit was guarded by a \
-                 transient rebuild and ALLOWED — but the daemon a caller could kill to bypass \
-                 the guard on every edit is not running. Restart it."
-            ))
-            .into();
-        }
+        let _ = super::unknown_quietly("guard_daemon_absent", reason);
     }
     verdict
 }

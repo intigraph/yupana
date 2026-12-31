@@ -138,13 +138,20 @@ fn project(input: &Value, apply: impl FnOnce(&[PrivatePolicy], Mode, &Path) -> O
         return Outcome::Allow;
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
-    if config.quipu.endpoint.is_empty()
-        || super::daemon_projection::projected(&config, &mut registry).is_err()
-    {
-        return unknown("projection unavailable");
+    // No reachable catalogue means no rule to apply: no verdict, so it is
+    // counted and logged, never said per call (session start says it once).
+    if config.quipu.endpoint.is_empty() {
+        return super::unknown_quietly("private_graph_unknown", "no Quipu endpoint");
+    }
+    if let Err(e) = super::daemon_projection::projected(&config, &mut registry) {
+        eprintln!("yupana: private graph write NOT EVALUATED: projection unavailable ({e})");
+        return super::unknown_quietly("private_graph_unknown", e);
     }
     match registry.private_policies.as_deref() {
-        None => unknown("projection lacks private graph catalogue"),
+        None => super::unknown_quietly(
+            "private_graph_unknown",
+            "projection lacks private graph catalogue",
+        ),
         Some([]) => Outcome::Allow,
         Some(rules) => apply(rules, mode, &root),
     }

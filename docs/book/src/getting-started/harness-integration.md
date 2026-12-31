@@ -7,6 +7,15 @@ tool call for the agent to remember.
 
 For Claude Code this uses [hooks](https://docs.claude.com/en/docs/claude-code/hooks).
 
+Every hook line below starts with `command -v yupana >/dev/null 2>&1 || exit 0;`
+so a host where yupana is not installed runs the hook and hears nothing, instead
+of a `yupana: command not found` line on every tool call. `yupana hooks install`
+writes the lines in this form. A hook that has no verdict prints nothing and
+exits `0`; its diagnostics go to the hook log, which `yupana status` shows, and
+a state the operator must know (the guard is not enforcing its governed policy,
+the Quipu credential is missing) is said once, at session start. See
+[No verdict, no output](../reference/policy-guard.md#no-verdict-no-output).
+
 ## Post-edit advisory (available now)
 
 `yupana hook post-edit` reads the `PostToolUse` payload on stdin and, when the
@@ -22,7 +31,7 @@ Wire it in `.claude/settings.json`:
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "yupana hook post-edit" }
+          { "type": "command", "command": "command -v yupana >/dev/null 2>&1 || exit 0; out=$(yupana hook post-edit) || exit 0; printf %s \"$out\"" }
         ]
       }
     ]
@@ -91,7 +100,7 @@ injected twice.
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "yupana hook session-start", "timeout": 15 }
+          { "type": "command", "command": "command -v yupana >/dev/null 2>&1 || exit 0; out=$(yupana hook session-start) || exit 0; printf %s \"$out\"", "timeout": 15 }
         ]
       }
     ]
@@ -113,7 +122,7 @@ can act on. Blocking is **opt-in and off by default**.
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "yupana hook pre-edit", "timeout": 5 }
+          { "type": "command", "command": "command -v yupana >/dev/null 2>&1 || exit 0; out=$(yupana hook pre-edit) || exit 0; printf %s \"$out\"", "timeout": 5 }
         ]
       }
     ]
@@ -155,7 +164,7 @@ never violations. See
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "yupana hook pre-bash", "timeout": 5 }
+          { "type": "command", "command": "command -v yupana >/dev/null 2>&1 || exit 0; out=$(yupana hook pre-bash) || exit 0; printf %s \"$out\"", "timeout": 5 }
         ]
       }
     ]

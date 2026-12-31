@@ -59,6 +59,11 @@ impl Cli {
         let policy = config.policy.status_for(self.tenant.as_deref());
 
         let rule_set = measure_rule_set(&config);
+        // What the hooks kept out of the agent's pane, shown once, on request.
+        let hook_log = crate::hook_log::path();
+        let hook_lines = hook_log
+            .as_deref()
+            .map_or_default(|p| crate::hook_log::tail(p, 5));
         #[cfg(feature = "quipu")]
         let auth = crate::quipu_auth::status(&config.quipu.endpoint);
         #[cfg(not(feature = "quipu"))]
@@ -117,6 +122,7 @@ impl Cli {
                 // Its absence is real and stays reported — but as PROVENANCE of
                 // the rules above, which is a different fact from "there are no
                 // rules". Conflating the two is the bug this replaced.
+                "hook_log": { "path": hook_log, "last": hook_lines },
                 "signed_rule_set": { "loaded": false, "state": "never-loaded",
                     "note": "rules above are an unsigned projection; the resident signed cache is not yet available" },
             });
@@ -169,6 +175,16 @@ impl Cli {
             );
             print_policy_status(&policy, &mode_provenance);
             print_rule_set_status(&config, &rule_set);
+            let shown = hook_log
+                .as_deref()
+                .map_or("(no state directory)".into(), |p| p.display().to_string());
+            println!(
+                "  hook log    : {shown} — {} recent line(s)",
+                hook_lines.len()
+            );
+            for line in &hook_lines {
+                println!("    {line}");
+            }
         }
 
         // THE RULE SET IS A FAILURE SURFACE, NOT A LINE OF PROSE (aegis-hac0).

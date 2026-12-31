@@ -102,8 +102,8 @@ That guarantee covers Yupana's own code, and argument parsing happens before any
 of it runs. A Yupana that predates a hook subcommand answers it with the argument
 parser's "invalid value" error and exit `2` — so **staleness fails closed even
 though absence fails open.** Since this version, an unparseable `yupana hook …`
-invocation degrades to a silent allow instead (exit `0`, empty stdout, a loud
-stderr line). Binaries older than that fix cannot be repaired retroactively,
+invocation degrades to a silent allow instead (exit `0`, empty stdout, one
+line in the hook log). Binaries older than that fix cannot be repaired retroactively,
 which is why the invocation in (d) is written to be skew-proof on its own.
 
 ## (c) Latency — the sub-100ms budget
@@ -132,13 +132,14 @@ is refused instead: the edit tool must not apply unchecked targets.
 
 | Failure | Result |
 |---|---|
-| `yupana` not on `PATH` | exit `127` → non-blocking error → edit proceeds |
+| `yupana` not on `PATH` | silent with the wrapper below (exit `127` → non-blocking error without it) → edit proceeds |
 | `yupana` too old to know the subcommand | exit `2` → **would block**; see below |
 | Yupana panics | exit `101` → non-blocking error → edit proceeds |
 | Deadline exceeded | exit `0`, silent → edit proceeds |
-| Daemon unreachable, unreadable config, unparseable payload | exit `0` + loud line → edit proceeds |
+| Daemon unreachable, unparseable payload | exit `0`, silent (hook log) → edit proceeds |
+| Unreadable config | exit `0` + configuration-error line → edit proceeds |
 | quipu unprojectable, cache servable | exit `0` → **rules still evaluated**, verdict marked STALE |
-| quipu unprojectable, no servable cache | exit `0` + loud line → edit proceeds |
+| quipu unprojectable, no servable cache | exit `0`, silent per call; said once at session start → edit proceeds |
 | Policy says deny | exit `0` + deny JSON → **edit blocked** |
 | Recognized `apply_patch` cannot be reconstructed | exit `0` + deny JSON → **entire patch blocked** |
 
@@ -218,34 +219,65 @@ you get by rolling the hook out ahead of the binary, which is the normal
 ordering of a deploy. Invoke the guard through this wrapper rather than bare:
 
 ```sh
-out=$(yupana hook pre-edit 2>/dev/null) || exit 0
+command -v yupana >/dev/null 2>&1 || exit 0
+out=$(yupana hook pre-edit) || exit 0
 printf '%s' "$out"
 ```
 
-`|| exit 0` converts *every* non-zero exit — `127` absent, `2` stale, `101`
-panic — into an allow. Capturing first and printing only on success also means
+The first line makes a host without yupana silent: without it the shell itself
+prints `yupana: command not found` on every tool call, before `|| exit 0` can
+turn the exit into an allow. `|| exit 0` converts *every* non-zero exit — `2`
+stale, `101` panic — into an allow. Capturing first and printing only on success also means
 a Yupana that dies mid-write contributes **nothing** to stdout, so a truncated
 run can never be parsed as a permission decision. Emitting the command bare is
 safe only once every host is known to be past the skew fix; the wrapper is safe
 now, and stays correct afterwards.
 
-### "Loud" means `systemMessage`, not stderr
+### No verdict, no output
 
-A hook's stderr is shown **only when it exits `2`**; on exit `0` it goes to the
-debug log, where nobody looks. So a fail-open that only wrote to stderr would be
-silent in practice — exactly the failure this clause exists to prevent.
+A hook runs on every tool call, and what it prints is shown to the agent and to
+the operator watching it on every one of them. So a hook that has **no
+verdict** prints **nothing** and exits `0`: no warning, no status line, no
+repeated `UNKNOWN`. A verdict still speaks — a deny, an advise-mode violation,
+a governed warning with its rule.
 
-Yupana therefore writes the stderr line *and* emits a user-visible
-`systemMessage`:
+- **Diagnostics go to the hook log.** Every `yupana hook …` process points its
+  stderr at `$YUPANA_HOOK_LOG`, else `$XDG_STATE_HOME/yupana/hook.log`, else
+  `~/.local/state/yupana/hook.log` (rotated at 1 MiB). The reason a guard
+  failed open, served from cache, or could not measure an edit is kept there,
+  and counted in the metrics spool. `yupana status` shows the last lines of the
+  log when asked. Set `YUPANA_HOOK_STDERR=inherit` to keep stderr on the
+  terminal while debugging a hook by hand.
+- **A state the operator must know is said once, at session start, in one
+  line** — never per tool call. `yupana hook session-start` emits it as a
+  `systemMessage` when the governed policy cannot be projected (the guard is
+  not enforcing it this session) or the Quipu credential is missing:
 
-```json
-{ "systemMessage": "yupana: policy guard failed open (daemon unreachable) — edits are UNGUARDED this session." }
-```
+  ```json
+  { "systemMessage": "yupana: governed policy unavailable, so the guard is NOT enforcing it this session; Quipu credential missing or unreadable. Details: `yupana status`." }
+  ```
 
-No `hookSpecificOutput` accompanies it, so the edit is untouched. The message is
-emitted **once per `session_id`** (tracked by a marker file under the system temp
-directory), because a per-edit warning on a down daemon trains agents and humans
-alike to ignore it.
+- **A broken local configuration still speaks**, because it is a finding about
+  the setup the operator must fix: an unreadable config, malformed globs,
+  tripwires or rules that do not compile.
+
+What each no-verdict state used to put in front of the agent, and what it does
+now (Claude Code and Codex, `mode = "enforce"` with Quipu configured unless the
+row says otherwise):
+
+| State | Before | Now |
+|---|---|---|
+| Binary absent | `bash: yupana: command not found` on stderr, every call | nothing (`command -v` wrapper) |
+| Quipu unreachable | pre-edit `systemMessage` "policy guard failed open … UNGUARDED", post-edit `additionalContext` "trajectory NOT EVALUATED", pre-bash stderr, pre-mcp `systemMessage` "private graph write NOT EVALUATED" on every call | nothing per call; one session-start line |
+| Quipu slow (budget exhausted) | as unreachable, after the budget | nothing per call; one session-start line |
+| No token | as unreachable | nothing per call; one session-start line naming the credential |
+| Projection cache stale or absent | as unreachable | nothing per call; one session-start line |
+| Policy mode off | nothing | nothing |
+| Not a git repository | as unreachable | nothing per call; one session-start line |
+| Unknown tenant | "no capability scope applies to tenant …" advisory | nothing; counted as `scope` with `provenance: unknown` |
+| Blast radius unmeasured, deadline exceeded | "blast-radius rules were NOT EVALUATED" advisory | nothing; the guard record carries rule `unmeasured` |
+| Resident guard daemon down | "the resident guard daemon is DOWN" advisory | nothing; counted as `guard_daemon_absent` |
+| Poll, hold, memory, admission projection failed | "… NOT EVALUATED … loudly fail-open" | nothing; counted per plane |
 
 ## Registration
 
@@ -256,7 +288,7 @@ alike to ignore it.
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "yupana hook pre-edit", "timeout": 5 }
+          { "type": "command", "command": "command -v yupana >/dev/null 2>&1 || exit 0; out=$(yupana hook pre-edit) || exit 0; printf %s \"$out\"", "timeout": 5 }
         ]
       }
     ]
@@ -295,7 +327,8 @@ A tenant with no scope entry is unconstrained — unless the work-item scope
 rung is armed (`[yupana.policy] work_item_scope = "advise" | "enforce"`), in
 which case the guard falls back to the OBSERVED scope of the agent's tracked
 work item (the paths prior work on it touched, projected from quipu), and an
-unknown scope draws a once-per-session advisory instead of silence. An item
+unknown scope is recorded (a `scope` metric with `provenance: unknown`) and
+says nothing: no scope was evaluated, so there is no verdict. An item
 with no observed ground of its own is scoped to its parent's — the **derived**
 rung, which never hard-denies at any setting (an inference must not block) and
 which answers `Allow` for an in-ground edit rather than falling through to
@@ -488,8 +521,8 @@ identify would refuse most of the shell, which is why the recognised set is
 deliberately small.
 
 **Stage it first.** At [`observe`](#observe-collect-the-data-without-changing-the-work)
-only the spool gets the violation. At `advise` the violation goes to stderr and the spool
-and nothing is refused; at `enforce` the command is denied. The spool's
+only the spool gets the violation. At `advise` the violation reaches the pane as
+an advisory (once per session per cause) and the spool, and nothing is refused; at `enforce` the command is denied. The spool's
 `action_scope` records say what would have been refused, which is what a
 deployment should read before arming the boundary.
 
@@ -557,7 +590,7 @@ closed:** an unreadable or stale textfile, a missing series, or a value other
 than `0`/`1` counts as UNKNOWN, and the build is refused. That includes a fleet
 that still writes only the unlabelled `aegis_quiet_time_hold_active` gauge, so
 mint the policy only after the per-effect gauge ships. **The policy fails open:**
-a failed projection is a loud notice, the same as the memory arm. The deployment
+a failed projection is silent and counted, the same as the memory arm. The deployment
 mode supplies the default. Without a per-policy override, a hard policy denies
 only under `mode = "enforce"`; under `advise` it emits a system message and a
 `hold_policy` metric.
@@ -637,8 +670,8 @@ message that mentions `gh run watch` is not a wait. An unterminated heredoc is
 treated as a mis-parse and the whole text is matched. Only commands that
 contain a `gh` word pay for the projection. Staging is data: born
 `enforcementTier "warn"`, then promoted to `block` by a graph write after the
-advisory soak, with no Yupana rebuild. A missing or failed projection is loud
-fail-open. The effective poll mode is `[yupana.policy] poll_mode` when set,
+advisory soak, with no Yupana rebuild. A missing or failed projection fails
+open silently and is counted. The effective poll mode is `[yupana.policy] poll_mode` when set,
 otherwise the ambient `mode`. `poll_mode` accepts `"off"`, `"advise"`, or
 `"enforce"`; malformed values fail configuration loading. An unset override
 preserves existing decisions and status output.
@@ -934,8 +967,9 @@ The guard reads up to eight regular files per invocation, each
 up to 1 MiB plus one overflow byte, relative to the hook working directory.
 A protected write with unreadable data reports **NOT EVALUATED** and follows
 the policy's response. This prevents a missing or oversized file from silently
-bypassing enforcement. Unreadable hook input and unavailable projections report
-**NOT EVALUATED** and fail open. An older cache without this family also warns.
+bypassing enforcement. Unreadable tool arguments report **NOT EVALUATED** and
+fail open. An unavailable projection, or an older cache without this family,
+fails open silently and is counted as `private_graph_unknown`.
 
 SPARQL Update parsing exempts pure removals. Mixed updates check insert templates
 and destinations. Invalid updates are scanned as ordinary writes. Passing this
