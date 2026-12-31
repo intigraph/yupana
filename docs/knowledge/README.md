@@ -71,3 +71,7 @@ GitHub Actions supplies `${{ github.repository }}`; trusted dispatchers must pas
 the same release repository. Provenance checks and asset downloads use this
 identity, so repository transfers do not redirect readback to a former owner.
 An admitted release with missing assets still fails after the bounded wait.
+
+The trusted publisher repeats a failed release lookup or download a bounded
+number of times. It never repeats an upload: after an upload error the outcome is
+uncertain, so the attempt stops and needs explicit reconciliation.
