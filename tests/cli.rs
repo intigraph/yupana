@@ -606,16 +606,22 @@ fn verify_exits_nonzero_and_names_each_violation() {
 /// you asked for", which is indistinguishable from skew at the CLI boundary.
 #[test]
 fn an_unknown_hook_event_fails_open_instead_of_exiting_2() {
+    let log = tempfile::tempdir().unwrap();
+    let log = log.path().join("hook.log");
     Command::cargo_bin("yupana")
         .unwrap()
         .args(["hook", "some-event-this-yupana-does-not-have"])
+        .env("YUPANA_HOOK_LOG", &log)
         .write_stdin(r#"{"tool_name":"Edit","tool_input":{"file_path":"/tmp/x.rs"}}"#)
         .assert()
         .code(0)
         // Silence on stdout: a guard that cannot parse its arguments has not
-        // decided anything, and must not appear to have allowed or denied.
+        // decided anything, and must not appear to have allowed or denied. And
+        // silence on stderr: the reason goes to the hook log, not the pane.
         .stdout(predicate::str::is_empty())
-        .stderr(predicate::str::contains("failed open"));
+        .stderr(predicate::str::is_empty());
+    let kept = std::fs::read_to_string(&log).unwrap();
+    assert!(kept.contains("failed open"), "{kept}");
 }
 
 /// The same protection must not swallow ordinary CLI misuse: a non-hook command

@@ -304,12 +304,17 @@ fn cached_governed_counts_distinguish_present_empty_expired_and_unknown() {
 #[test]
 fn malformed_real_hook_remains_fail_open() {
     let dir = fixture();
+    let log = tempfile::tempdir().unwrap();
+    let log = log.path().join("hook.log");
     let out = command(dir.path())
+        .env("YUPANA_HOOK_LOG", &log)
         .args(["hook", "not-a-real-event"])
         .output()
         .unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8(out.stderr)
+    // Silent in the pane; the reason is kept in the hook log.
+    assert!(out.stderr.is_empty());
+    assert!(std::fs::read_to_string(&log)
         .unwrap()
         .contains("policy guard failed open"));
 }
@@ -329,16 +334,26 @@ fn hook_arguments_and_global_values_do_not_change_the_prime_exit_code() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert!(!String::from_utf8_lossy(&out.stderr).contains("policy guard failed open"));
     }
-    for args in [
+    let logs = tempfile::tempdir().unwrap();
+    for (i, args) in [
         vec!["hook", "not-a-real-event"],
         vec!["--json", "hook", "not-a-real-event"],
         vec!["--config", "hook", "hook", "not-a-real-event"],
         vec!["--tenant", "hook", "hook", "not-a-real-event"],
-    ] {
-        let out = command(dir.path()).args(&args).output().unwrap();
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let log = logs.path().join(format!("{i}.log"));
+        let out = command(dir.path())
+            .env("YUPANA_HOOK_LOG", &log)
+            .args(&args)
+            .output()
+            .unwrap();
         assert_eq!(out.status.code(), Some(0), "{args:?}");
-        assert!(out.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&out.stderr).contains("policy guard failed open"));
+        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{args:?}");
+        let kept = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(kept.contains("policy guard failed open"), "{args:?}");
     }
     assert_eq!(before, snapshot(dir.path()));
 }

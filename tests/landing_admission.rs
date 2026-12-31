@@ -252,11 +252,10 @@ fn old_cache_does_not_claim_observed_empty_or_activate_global_block() {
         .as_object_mut()
         .unwrap()
         .remove("admission_policies");
+    // No catalogue is not an observed empty set: no verdict, so nothing is
+    // said, and nothing is blocked.
     let output = fixture.hook("gh pr merge 42 --repo example/project", None);
-    assert!(
-        output.contains("UNKNOWN, not an observed empty set"),
-        "{output}"
-    );
+    assert!(!output.contains("admission"), "{output}");
     assert!(!denied(&output));
     fixture.cache["admission_policies"] = serde_json::json!([]);
     let output = fixture.hook("gh pr merge 42 --repo example/project", None);

@@ -87,12 +87,11 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
     }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
     if let Err(e) = super::daemon_projection::projected(&config, &mut registry) {
-        let message = format!(
-            "yupana: status-poll policy was NOT EVALUATED: governed policy projection \
-             failed ({e}). The command is allowed, loudly fail-open."
+        // No verdict: the hook log and the metric keep it, the pane hears nothing.
+        eprintln!(
+            "yupana: status-poll policy was NOT EVALUATED: governed policy projection failed ({e})"
         );
-        eprintln!("{message}");
-        return Outcome::Notify(message);
+        return super::unknown_quietly("poll_policy_unknown", e);
     }
     evaluate(
         registry.poll_policies(),

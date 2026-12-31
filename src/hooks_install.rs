@@ -16,6 +16,24 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 
+/// The prefix a DIRECT install puts before every bundle command: a host where
+/// yupana is not installed runs the hook and hears nothing, instead of a
+/// `command not found` line on every tool call.
+///
+/// The bundle itself stays unprefixed on purpose. Shantytown renders the
+/// bundle and drops a bundle hook that is byte-identical to one it already
+/// emits; a prefixed bundle would no longer match st's own copies and every
+/// shared hook would fire twice. Until st compares commands without this
+/// prefix, the guard is applied here, where yupana writes the harness config
+/// itself.
+pub const PRESENCE_GUARD: &str = "command -v yupana >/dev/null 2>&1 || exit 0; ";
+
+/// The command a direct install writes for a bundle command.
+#[must_use]
+pub fn installed(command: &str) -> String {
+    format!("{PRESENCE_GUARD}{command}")
+}
+
 /// The shipped bundle, with the build's version substituted.
 #[must_use]
 pub fn bundle() -> Value {
@@ -93,8 +111,12 @@ pub fn merge(config: &mut Value, bundle: &Value, harness: Harness) -> usize {
             }
         };
         let list = group["hooks"].as_array_mut().expect("hooks list");
-        if !list.iter().any(|h| h["command"] == command.as_str()) {
-            let mut hook = json!({"type": "command", "command": command});
+        // An install over an older, unguarded one replaces it rather than
+        // running the hook twice.
+        list.retain(|h| h["command"].as_str() != Some(command.as_str()));
+        let guarded = installed(&command);
+        if !list.iter().any(|h| h["command"] == guarded.as_str()) {
+            let mut hook = json!({"type": "command", "command": guarded});
             // The parent timeout is half of each entry's budget ladder; an
             // install without st must not silently drop it (aegis-c6cwdz).
             if let Some(t) = timeout_of(bundle, &event_name, matcher.as_deref(), &command) {
@@ -116,12 +138,13 @@ fn timeout_of(bundle: &Value, event: &str, matcher: Option<&str>, command: &str)
     })
 }
 
-/// Remove every bundle hook for `harness` (matched by exact command), dropping
+/// Remove every bundle hook for `harness` (matched by exact command, in its
+/// guarded or its earlier unguarded form), dropping
 /// groups and events left empty. Hooks yupana did not declare are untouched.
 pub fn remove(config: &mut Value, bundle: &Value, harness: Harness) -> usize {
     let ours: Vec<String> = hooks_for(bundle, harness)
         .into_iter()
-        .map(|h| h.2)
+        .flat_map(|h| [installed(&h.2), h.2])
         .collect();
     let Some(hooks) = config.get_mut("hooks").and_then(Value::as_object_mut) else {
         return 0;
@@ -154,9 +177,12 @@ pub fn present(config: &Value, bundle: &Value, harness: Harness) -> (usize, usiz
             config["hooks"][event].as_array().is_some_and(|groups| {
                 groups.iter().any(|g| {
                     g["matcher"].as_str() == matcher.as_deref()
-                        && g["hooks"]
-                            .as_array()
-                            .is_some_and(|l| l.iter().any(|h| h["command"] == command.as_str()))
+                        && g["hooks"].as_array().is_some_and(|l| {
+                            let guarded = installed(command);
+                            l.iter().any(|h| {
+                                h["command"] == command.as_str() || h["command"] == guarded.as_str()
+                            })
+                        })
                 })
             })
         })

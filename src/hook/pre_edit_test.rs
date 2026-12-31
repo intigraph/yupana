@@ -291,18 +291,11 @@ fn a_blown_deadline_allows_the_edit_and_says_so() {
     let payload = edit_payload(dir.path(), "leaf.rs", "fn leaf() {}");
     // The same edit is denied with a real budget (see the test above), so
     // this proves the deadline — not the policy — is what let it through.
-    // CONTRACT CHANGE: it still ALLOWS (fail-open is deliberate), but it no
-    // longer allows in SILENCE. This test previously asserted Outcome::Allow,
-    // which is the same value a clean edit produces — so the suite could not
-    // tell "we did not look" from "we looked and it was fine", and neither
-    // could an operator.
-    match guard(&payload, dir.path(), Some("t"), None) {
-        Outcome::Notify(message) => {
-            assert!(message.contains("NOT EVALUATED"), "{message}");
-            assert!(message.contains("deadline_ms"), "{message}");
-        }
-        other => panic!("a blown deadline must be reported, got {other:?}"),
-    }
+    // It ALLOWS (fail-open is deliberate) and says nothing in the pane: there
+    // is no verdict. "We did not look" stays distinguishable from "we looked
+    // and it was fine" in the record — the `unmeasured` rule tag, metric and
+    // hook-log line — not in the agent's context.
+    assert_eq!(guard(&payload, dir.path(), Some("t"), None), Outcome::Allow);
 }
 
 #[test]
@@ -400,17 +393,18 @@ fn two_different_gaps_in_one_session_both_notify() {
     };
     assert!(m1.contains("failed open"), "{m1}");
 
-    // Gap 2: SAME session, a blown blast-radius deadline — a different kind.
+    // Gap 2: SAME session, a rule set that does not compile — a different kind.
     let b = wide_repo();
     write_policy(
         b.path(),
-        "[yupana.policy]\nmode = \"enforce\"\ndeadline_ms = 0\n\
-         [yupana.policy.scopes.t]\nmax_impacted_files = 1\n",
+        "[yupana.policy]\nmode = \"enforce\"\n\n\
+         [[yupana.policy.rules]]\nname = \"broken\"\nlanguage = \"rust\"\n\
+         query = '(nonexistent_node) @x'\nmatch_type = \"must-not-match\"\npattern = 'x'\n",
     );
     match guard(&mkpayload(b.path(), "leaf.rs"), b.path(), Some("t"), None) {
-        Outcome::Notify(m2) => assert!(m2.contains("NOT EVALUATED"), "{m2}"),
+        Outcome::Notify(m2) => assert!(m2.contains("do not compile"), "{m2}"),
         other => {
-            panic!("gap 2 (deadline) was SILENCED by gap 1's marker — the exact bug: {other:?}")
+            panic!("gap 2 (rules) was SILENCED by gap 1's marker — the exact bug: {other:?}")
         }
     }
 
@@ -422,7 +416,7 @@ fn two_different_gaps_in_one_session_both_notify() {
 }
 
 #[test]
-fn an_unparseable_language_is_reported_unmeasured_not_silently_allowed() {
+fn an_unparseable_language_is_unmeasured_and_has_no_verdict_to_say() {
     let dir = wide_repo();
     std::fs::write(dir.path().join("notes.md"), "# hi\n").unwrap();
     write_policy(
@@ -432,19 +426,10 @@ fn an_unparseable_language_is_reported_unmeasured_not_silently_allowed() {
     );
     let payload = edit_payload(dir.path(), "notes.md", "# hi");
     // A zero ceiling denies anything measurable, so an Allow here means the
-    // rule did not apply. Declining to measure is still right — but the
-    // decline must be VISIBLE, or a rule that cannot be evaluated is
-    // indistinguishable from one that passed. That is the whole bug: a fleet
-    // was days from turning blocking on over ceilings that silently did not
-    // apply to .py/.ts/.go.
-    match guard(&payload, dir.path(), Some("t"), None) {
-        Outcome::Notify(message) => {
-            assert!(message.contains("NOT EVALUATED"), "{message}");
-            assert!(message.contains("no grammar for `.md`"), "{message}");
-            assert!(message.contains("UNGUARDED"), "{message}");
-        }
-        other => panic!("an unparseable language must be reported, got {other:?}"),
-    }
+    // rule did not apply. Declining to measure is right, and it has no verdict:
+    // the decline is recorded (rule `unmeasured`, metric, hook log) and the
+    // agent's pane hears nothing.
+    assert_eq!(guard(&payload, dir.path(), Some("t"), None), Outcome::Allow);
 }
 
 /// THE regression test, at the guard level: a ceiling that denies a Rust edit
@@ -650,12 +635,12 @@ fn a_malformed_rule_fails_open_loudly() {
 }
 
 /// Projection is opt-in and behind the `quipu` feature: when quipu cannot be
-/// reached, governed policy that could not be projected must be VISIBLE — a
-/// loud fail-open, never a silent pass. (An unreachable port stands in for a
-/// down quipu without a live server.)
+/// reached there is no verdict, so the guard allows without a word per edit —
+/// the session-start hook says once that it is not enforcing. (An unreachable
+/// port stands in for a down quipu without a live server.)
 #[cfg(feature = "quipu")]
 #[test]
-fn an_unreachable_quipu_projection_fails_open_loudly() {
+fn an_unreachable_quipu_projection_fails_open_silently() {
     let dir = wide_repo();
     write_policy(
         dir.path(),
@@ -663,11 +648,7 @@ fn an_unreachable_quipu_projection_fails_open_loudly() {
          [yupana.quipu]\nenabled = true\nendpoint = \"http://127.0.0.1:1\"\n",
     );
     let payload = rule_edit_payload(dir.path(), "fn leaf() {} // whatever");
-    let Outcome::Notify(msg) = guard(&payload, dir.path(), Some("t"), None) else {
-        panic!("an unreachable quipu projection must fail open loudly, not pass silently");
-    };
-    assert!(msg.contains("UNGUARDED"), "{msg}");
-    assert!(msg.contains("could not project governed policy"), "{msg}");
+    assert_eq!(guard(&payload, dir.path(), Some("t"), None), Outcome::Allow);
 }
 
 // --- FR-31 thin-client cutover: daemon expected vs. absent (aegis-1qze) ------
@@ -703,17 +684,14 @@ fn no_daemon_expected_is_silent_transient_the_normal_case() {
 }
 
 #[test]
-fn daemon_EXPECTED_but_DOWN_falls_back_and_is_LOUD_when_allowed() {
-    // The cheapest-bypass case. A daemon is expected (use_daemon = true) but the
-    // port is closed. The guard must STILL run (fail-open, via transient) and,
-    // because the edit is allowed, say LOUDLY that the resident guard is down.
+fn daemon_EXPECTED_but_DOWN_falls_back_and_allows_without_a_word() {
+    // A daemon is expected (use_daemon = true) but the port is closed. The
+    // guard STILL runs (via the transient build) and the edit is allowed; the
+    // daemon's absence is a diagnostic for the hook log, not the agent's pane.
     let dir = wide_repo();
     write_policy(dir.path(), &policy_with_daemon(ALLOWS, true));
     let payload = edit_payload(dir.path(), "leaf.rs", "fn leaf() {}");
-    let Outcome::Notify(msg) = guard(&payload, dir.path(), Some("t"), None) else {
-        panic!("an allowed edit while the expected daemon is down must be LOUD, not silent");
-    };
-    assert!(msg.contains("daemon is DOWN"), "{msg}");
+    assert_eq!(guard(&payload, dir.path(), Some("t"), None), Outcome::Allow);
 }
 
 #[test]
@@ -735,17 +713,14 @@ fn daemon_EXPECTED_but_DOWN_still_DENIES_a_violation_block_wins() {
 
 #[test]
 fn daemon_EXPECTED_but_DOWN_keeps_the_UNMEASURED_contract() {
-    // An unparseable file is still UNMEASURED (not a silent zero), and that notice
-    // takes precedence over the daemon-absent one — the transient fallback reports
-    // it exactly as it would with no daemon configured.
+    // An unparseable file is still UNMEASURED, and the transient fallback
+    // treats it exactly as it would with no daemon configured: allowed, with
+    // nothing said.
     let dir = wide_repo();
     std::fs::write(dir.path().join("notes.md"), "# hi\n").unwrap();
     write_policy(dir.path(), &policy_with_daemon(ALLOWS, true));
     let payload = edit_payload(dir.path(), "notes.md", "# hi");
-    let Outcome::Notify(msg) = guard(&payload, dir.path(), Some("t"), None) else {
-        panic!("an unmeasurable file must stay UNMEASURED-loud");
-    };
-    assert!(msg.contains("NOT EVALUATED"), "{msg}");
+    assert_eq!(guard(&payload, dir.path(), Some("t"), None), Outcome::Allow);
 }
 // --- the governed TEXT plane's blocking matrix (aegis-m9ln / aegis-mqnl) ---
 //

@@ -144,9 +144,9 @@ pub(super) fn ladder_fallback(
     }
 
     // UNKNOWN scope. An unidentified caller (no tenant) is the ordinary
-    // single-operator case and stays silent; an identified tenant with no
-    // scope on any rung produces an advisory; the delivery boundary suppresses
-    // repeats while its stable cause is unchanged.
+    // single-operator case. An identified tenant with no scope on any rung is
+    // RECORDED (metric, hook log, the `unknown-scope` constraint below) but
+    // not said: no scope was evaluated, so there is no verdict to deliver.
     let Some(tenant) = tenant else {
         return Outcome::Allow.into();
     };
@@ -164,14 +164,12 @@ pub(super) fn ladder_fallback(
         "scope",
         &[
             ("provenance", "unknown".into()),
-            ("result", "notify".into()),
+            ("result", "silent".into()),
+            ("reason", why.clone().into()),
         ],
     );
-    let outcome = Outcome::Notify(format!(
-        "yupana: no capability scope applies to tenant `{tenant}` — {why}. \
-         The edit is allowed (unknown scope advises, never blocks), but \
-         treat it as UNGUARDED by scope, not as within scope."
-    ));
+    eprintln!("yupana: no capability scope applies to tenant `{tenant}` — {why}");
+    let outcome = Outcome::Allow;
     let response = crate::trace::Response::of(&outcome);
     // Outcome::Unknown, NOT Unsatisfied: no scope was evaluated, so there
     // is nothing a signed verdict could honestly claim — and an

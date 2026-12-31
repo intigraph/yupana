@@ -42,13 +42,20 @@ pub(super) fn decide(mode: Mode, message: String) -> Outcome {
     }
 }
 
-/// Degrade to "allow", loudly. Writes the stderr line the contract requires and,
-/// once per session, a user-visible notice — because a hook's stderr is
-/// surfaced only on exit `2`, so stderr alone would be silent in practice.
+/// Degrade to "allow". The reason goes to the hook log (stderr is diverted
+/// there) and the metrics spool, always.
+///
+/// What reaches the agent's pane depends on whose fault it is. A broken local
+/// configuration (config, globs, tripwires, rules that do not compile) is a
+/// finding about the setup the operator must fix, so it still speaks. A guard
+/// that could not REACH its policy — Quipu unreachable, slow, unauthorised, no
+/// servable cache — has no verdict, so it is silent on every tool call; the
+/// session-start hook says once that the guard is not enforcing, and
+/// `yupana status` shows the logged reason.
 pub(super) fn fail_open(_input: &HookInput, kind: &str, reason: &str) -> Outcome {
     eprintln!("yupana: policy guard failed open: {reason}");
     // The metric that separates "allowed clean" from "allowed because the
-    // check could not run" — the two must never share a label (aegis-0nng).
+    // check could not run" — the two must never share a label.
     crate::metrics::emit("fail_open", &[("fail_kind", kind.into())]);
     if matches!(kind, "config" | "globs" | "tripwires") {
         return Outcome::Notify(format!(
@@ -56,9 +63,18 @@ pub(super) fn fail_open(_input: &HookInput, kind: &str, reason: &str) -> Outcome
             crate::hook::CONFIG_ERROR_PREFIX
         ));
     }
+    if is_unavailable(kind) {
+        return Outcome::Allow;
+    }
     Outcome::Notify(format!(
         "yupana: policy guard failed open ({reason}) — edits are UNGUARDED this session."
     ))
+}
+
+/// Fail-open kinds that mean "the policy could not be reached", not "the
+/// policy is wrong": no verdict, so nothing is said per call.
+pub(super) fn is_unavailable(kind: &str) -> bool {
+    kind == "projection"
 }
 
 /// Apply the stage-1 denied-edit recurrence advisory (bobbin-fjh) to an

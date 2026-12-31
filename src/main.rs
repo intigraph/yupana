@@ -10,6 +10,12 @@ fn main() -> anyhow::Result<()> {
     // the terminal, not through tracing, so nothing is lost by initializing it
     // second; the hook fail-open path in `parse_or_fail_open` exits before this
     // point and needs no subscriber.
+    // A hook speaks only through a verdict on stdout. Its diagnostics go to the
+    // hook log, before argument parsing, so even the skew line below is kept
+    // out of the agent's pane.
+    if is_hook_invocation() {
+        yupana::hook_log::divert_stderr();
+    }
     let cli = parse_or_fail_open();
     yupana::cli::init_tracing(cli.verbose());
     let runtime = tokio::runtime::Runtime::new()?;
@@ -44,9 +50,9 @@ fn parse_or_fail_open() -> yupana::cli::Cli {
                     | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
             );
             if !display_only && is_hook_invocation() {
-                // stderr, not stdout: stdout is the permission channel, and a
-                // guard that cannot parse its own arguments must not appear to
-                // have decided anything.
+                // stderr (the hook log), not stdout: stdout is the permission
+                // channel, and a guard that cannot parse its own arguments must
+                // not appear to have decided anything.
                 eprintln!(
                     "yupana: policy guard failed open: this yupana does not understand the \
                      requested hook invocation ({}). Upgrade yupana; edits are UNGUARDED \
