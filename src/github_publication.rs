@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 const ATTRIBUTION: &str = "aegis:ShantytownGitHubAttribution";
 const CONSENT: &str = "aegis:ShantytownGitHubConsent";
 const MARK: &str = "-- 🤖🏠 Sent by [Shantytown](https://github.com/intigraph/shantytown) agent ";
+/// The link target inside `MARK`.
+const PROJECT: &str = "https://github.com/intigraph/shantytown";
 
 /// Both governed rules share one exact owner set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -171,12 +173,7 @@ impl Policies {
         {
             return Err(Refusal::Identity);
         }
-        let footer = format!("{MARK}`{name}`");
-        let prefix = body.strip_suffix(&footer).ok_or(Refusal::Attribution)?;
-        if prefix.contains(MARK)
-            || prefix.trim().is_empty()
-            || !(prefix.ends_with("\n\n") || prefix.ends_with("\r\n\r\n"))
-        {
+        if !rendered::attributed_once(body, name) {
             return Err(Refusal::Attribution);
         }
         Ok(())
@@ -184,6 +181,9 @@ impl Policies {
 }
 
 mod dispatcher;
+mod html;
+mod lookalike;
+mod rendered;
 pub(crate) use dispatcher::run;
 
 #[cfg(all(test, feature = "quipu"))]

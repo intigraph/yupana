@@ -96,6 +96,11 @@ sha2 = "0.10"       # content-hash structural sharing (FR-15)
 flate2 = "1"       # lossless metrics rotation archives
 hex = "0.4"
 url = "2" # HTTP authority parsing; no network access
+# The closest Rust port of the parser GitHub publishes (cmark-gfm): judges where the
+# attribution of a GitHub publication lands. Parser only, no command line or highlighter.
+comrak = { version = "1.5", default-features = false }
+entities = "1" # named character references in raw HTML
+unicode-normalization = "0.1" # lookalike letters in a forged attribution
 colored = "3"
 indicatif = "0.17"
 

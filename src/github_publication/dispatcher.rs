@@ -146,8 +146,10 @@ fn render(bytes: &[u8]) -> Option<Response> {
 pub(crate) fn run() -> anyhow::Result<()> {
     let mut bytes = Vec::new();
     io::stdin().lock().take(LIMIT + 1).read_to_end(&mut bytes)?;
+    // A panic message can quote the text it stumbled over. Say nothing and refuse.
+    std::panic::set_hook(Box::new(|_| {}));
     let response = (bytes.len() as u64 <= LIMIT)
-        .then(|| render(&bytes))
+        .then(|| std::panic::catch_unwind(|| render(&bytes)).ok().flatten())
         .flatten()
         .ok_or_else(|| {
             anyhow::anyhow!("GitHub publication refused. Refer this send to the operator.")

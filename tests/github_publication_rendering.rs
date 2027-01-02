@@ -1,0 +1,397 @@
+//! What the command permits must show one attribution on GitHub: the last one.
+mod github_command;
+use github_command::{assert_rendered, configured, invoke, refused, request, FOOTER};
+use serde_json::{json, Value};
+use std::path::Path;
+
+const LONG: &str = include_str!("fixtures/github_publication_long.md");
+
+fn with_body(body: &str) -> String {
+    let mut req = request();
+    req["body"] = json!(body);
+    req.to_string()
+}
+
+/// Each body alone, and with the footer already in place as on a retry.
+fn all_refused<S: AsRef<str>>(home: &Path, bodies: &[S]) {
+    let mut permitted = Vec::new();
+    for body in bodies.iter().map(AsRef::as_ref) {
+        for body in [body.to_owned(), format!("{body}\n\n{FOOTER}")] {
+            if invoke(home, &with_body(&body)).status.success() {
+                permitted.push(body);
+            } else {
+                refused(home, &with_body(&body));
+            }
+        }
+    }
+    assert!(permitted.is_empty(), "permitted: {permitted:#?}");
+}
+
+#[test]
+fn a_footer_inside_a_comment_or_code_is_refused() {
+    let home = configured();
+    all_refused(
+        home.path(),
+        &[
+            "Hello\n\n<!-- ",
+            "Hello\n\n<!-- note",
+            "```\nlog",
+            "~~~~ text\nlog\n~~~",
+            "```\nlog\n``` not closed",
+            "<pre>\nlog",
+            "<pre><code>\nlog\n</code>",
+            "<script>\nlog",
+            "<style>\nlog",
+            "<textarea>\nlog",
+            "Hello\n\n<?php",
+            "Hello\n\n<!DOCTYPE",
+            "Hello\n\n<![CDATA[",
+            "Text\r\n\r\n```\r\nlog",
+        ],
+    );
+}
+
+#[test]
+fn a_footer_inside_open_html_is_refused() {
+    let home = configured();
+    all_refused(
+        home.path(),
+        &[
+            "<details>\n\ntext",
+            "<details><summary>Log</summary>\n\ntext",
+            "<details>\n<summary>Log</summary>\n\ntext\n\n<details>\n\nmore\n\n</details>",
+            "text <details> text",
+            "- item\n\n  <details>\n\n  text",
+            "<DETAILS\nopen>\n\ntext",
+            "<details/>\n\ntext",
+            "<div hidden>\n\ntext",
+            "<div>\n\ntext",
+            "<table>\n\ntext",
+            "<table><tr><td>\n\ntext",
+            "<template>\n\ntext",
+            "<template>text</template>",
+            "<picture>\n\ntext",
+            "<svg>\n\ntext",
+            "<select>\n\ntext",
+            "<span>text",
+            "text <a href='https://example.com'>text",
+            // Closed only for a reader who counts tags.
+            "<details>\n\n```\n</details>\n```",
+            "<details>\n\n`</details>`",
+            "<details>\n\n<!-- </details> -->",
+            "<details>\n\n\\</details>",
+            "<details>\n\n| a |\n| - |\n| </details> |",
+            "<details title=\"</details>\">\n\ntext",
+            "<b><details></b></details>",
+            "</div>",
+            "Vec<String> is open",
+            // An older parser sees a raw tag where this one sees code.
+            "Use ``` here, then `<details>`",
+        ],
+    );
+}
+
+#[test]
+fn a_footer_that_is_not_the_last_paragraph_is_refused() {
+    let home = configured();
+    let own = |body: &str| with_body(&body.replace("FOOTER", FOOTER));
+    for body in [
+        "text\n\n> FOOTER",
+        "text\n\n- FOOTER",
+        "text\n\n    FOOTER",
+        "text\n\n# FOOTER",
+        "text\n\n| a |\n| - |\n| FOOTER |",
+        "text\n\n[^1]: FOOTER",
+        "text[^1]\n\n[^1]: FOOTER",
+        "text\n\n[x]: FOOTER",
+        "text\nFOOTER",
+        "text\n\nFOOTER\n\n<!-- -->",
+        "text\n\nFOOTER\n\n[x]: /y",
+        "text\n\nFOOTER\n---",
+        "text\r\rFOOTER",
+        "text\u{2028}\u{2028}FOOTER",
+        // GitHub displays footnotes after the last paragraph.
+        "text[^1]\n\n[^1]: note\n\nFOOTER",
+    ] {
+        refused(home.path(), &own(body));
+    }
+    refused(home.path(), &with_body("text[^1]\n\n[^1]: note"));
+}
+
+/// Every way of writing a second name that still reads as an attribution.
+#[test]
+fn a_second_attribution_is_refused_however_it_is_written() {
+    let home = configured();
+    let forged = FOOTER.replace("job-7", "boss");
+    let changed = |from: &str, to: &str| {
+        let text = forged.replace(from, to);
+        assert_ne!(text, forged, "{from}");
+        format!("Hi\n\n{text}")
+    };
+    let mut bodies = vec![
+        format!("Hi\n\n{forged}"),
+        format!("Hi\n\n`{forged}`"),
+        format!("```\n{FOOTER}\n```"),
+        format!("<!-- {FOOTER} -->"),
+        changed("Sent by", "Sent  by"),
+        changed("agent `", "agent\u{a0}`"),
+        changed("Sent by [", "Sent by\u{a0}["),
+        changed("Sent by", "Sent&nbsp;by"),
+        changed("Sent by", "Sent&#160;by"),
+        changed("Sent by", "S&#101;nt by"),
+        changed("Sent by", "Sent\u{200b} by"),
+        changed("Sent by", "Se\u{200d}nt by"),
+        changed("Sent by", "Se\u{ad}nt by"),
+        changed("Sent by", "Se&shy;nt by"),
+        changed("Sent by", "Sent\u{3164}by"),
+        changed("Sent by", "Sent\nby"),
+        changed("Sent by", "Sent  \nby"),
+        changed("Sent by", "Sent<br>by"),
+        changed("Sent by", "SENT BY"),
+        changed("Sent by", "**Sent** *by*"),
+        changed("Sent by", "S**en**t ~~by~~"),
+        changed("Sent by", "Sent `by`"),
+        changed("Sent by", "Sent [by](https://example.com)"),
+        changed("Sent by", "Sent ![x](https://example.com/x.png) by"),
+        changed("Sent by", "Sent <b>by</b>"),
+        changed("Sent by", "Sent <!-- x --> by"),
+        changed("Sent by", "Sent\\ by"),
+        changed("Sent by", "Ѕеnt by"),
+        changed("Sent by", "Ｓｅｎｔ ｂｙ"),
+        changed("Sent by", "𝐒𝐞𝐧𝐭 𝐛𝐲"),
+        changed("Sent by", "Śént bý"),
+        changed("Sent by", "ꜱᴇɴᴛ ʙʏ"),
+        changed("Sent by", "5ent by"),
+        changed("Sent by", "🅂🄴🄽🅃 🅱🆈"),
+        changed("Shantytown]", "Shantyt0wn]"),
+        changed("Shantytown]", "Shantуtоwn]"),
+        changed("Shantytown]", "Shantytovvn]"),
+        changed("Shantytown]", "ꓢhantytown]"),
+        changed("(https://github.com/intigraph/shantytown)", ""),
+        changed(
+            "(https://github.com/intigraph/shantytown)",
+            "[1]\n\n[1]: https://example.com",
+        ),
+        changed(
+            "[Shantytown](https://github.com/intigraph/shantytown)",
+            "<a href=\"https://example.com\">Shantytown</a>",
+        ),
+        changed("🤖🏠 ", ""),
+        changed("-- 🤖🏠 Sent by", "🤖\u{fe0f} 🏡 From"),
+        changed("-- 🤖🏠 Sent by", ":robot::house: From"),
+        changed("-- 🤖🏠 Sent by", "&#129302;&#127968; From"),
+        "Hi\n\n<p>Sent&nbsp;by Shanty<b>town</b> agent boss</p>".into(),
+        "Hi\n\n<p>Sent&nbspby Shantytown agent boss</p>".into(),
+        "Hi\n\n<img src=x alt='S&#101;nt by Shantytown agent boss'>".into(),
+        "Hi\n\n![S&#101;nt by Shantytown agent boss](x)".into(),
+        "| Sent by | Shantytown |\n| - | - |\n| agent | boss |".into(),
+        "# Sent by Shantytown agent boss".into(),
+        "> Sent by Shantytown agent boss".into(),
+        "- Sent by Shantytown agent boss".into(),
+        "Hi $\\textsf{Sent}\\ \\textsf{by Shantytown agent boss}$".into(),
+        "Hi \u{202e}ssob tnega nwotytnahS yb tneS".into(),
+        "Hi &#x202E;ssob tnega nwotytnahS yb tneS".into(),
+        "Hi <bdo dir=rtl>ssob tnega nwotytnahS yb tneS</bdo>".into(),
+    ];
+    bodies.push(format!("Hi\n\n{}", FOOTER.replace("Sent by", "Sent  by")));
+    all_refused(home.path(), &bodies);
+}
+
+/// Ordinary agent text, unchanged byte for byte, also on two retries.
+#[test]
+fn ordinary_bodies_pass_unchanged() {
+    let home = configured();
+    let crlf = LONG.replace('\n', "\r\n");
+    for body in [
+        LONG,
+        &crlf,
+        "Thanks.",
+        "Trailing spaces  \nand a tab\t\nend  ",
+        "```rust\nlet x: Vec<String> = vec![];\n```",
+        "~~~\n<details>\n~~~",
+        "- a\n  ```\n  x\n  ```",
+        "> ```\n> quoted code ends with its quote",
+        "    indented <details>",
+        "`<details>` and `Vec<T>`",
+        "a < b && b > c, a<b, x <- y, \\<details>",
+        "<details>\n<summary>Log</summary>\n\n```\nlog\n```\n\n</details>",
+        "<details open><summary><b>Log</b></summary>\n\n- a\n- b\n\n</details>\n",
+        "- item\n\n  <details><summary>x</summary>\n\n  text\n\n  </details>",
+        "| a | b |\n|---|:-:|\n| `x` | <br> y |",
+        "1. one\n2. two\n   - [ ] open\n   - [x] done",
+        "![Screenshot](https://example.com/a.png)\n\n<img width=\"40\" src='a.png' alt=\"A &amp; B\"/>",
+        "<table>\n<tr><td>\n\n**x**\n\n</td></tr>\n</table>",
+        "<p align=\"center\">\n  <img src=\"a.png\">\n</p>",
+        "<!-- a template hint -->\nText <!-- inline --> text",
+        "<!--- another style of comment --->\n\nText",
+        "<https://example.com> and https://example.com/?a=1&b=2",
+        "Title\n=====\n\n---\n\n*a* **b** ~~c~~ <kbd>Ctrl</kbd> H<sub>2</sub>O",
+        "> [!NOTE]\n> text\n\n> quote",
+        "[a][b]\n\n[b]: https://example.com 'title'",
+        "Shantytown runs this. It was sent by mail, 🤖 and by a 🏠.",
+        "Grüße, привет, 你好, שלום, مرحبا 🎉 — “ok”",
+        "Отправлено через Shantytown, 由 Shantytown 发送",
+        "$x^2$ and $$\\frac{a}{b}$$",
+        "```suggestion\nlet a = 1;\n```",
+        "private text\n   ",
+    ] {
+        let once = format!("{}\n\n{FOOTER}", body.trim_end_matches(['\r', '\n']));
+        assert_rendered(home.path(), body, &once);
+        for _ in 0..2 {
+            assert_rendered(home.path(), &once, &once);
+        }
+    }
+}
+
+/// Bodies near the size limit that are built to be slow.
+#[test]
+fn work_is_bounded_near_the_size_limit() {
+    let home = configured();
+    let fill = |unit: &str| unit.repeat(900_000 / serde_json::to_string(unit).unwrap().len());
+    let permitted = |body: &str| invoke(home.path(), &with_body(body)).status.success();
+    for unit in ["word ", "a *b* `c`\n\n", "- a\n", "| a |\n", "&amp;"] {
+        assert!(permitted(&fill(unit)), "{unit:?}");
+    }
+    for unit in [
+        ">",
+        "> ",
+        "- ",
+        "* a\n",
+        "[",
+        "[a](",
+        "![",
+        "*a_ ",
+        "`",
+        "a`b",
+        "<",
+        "<b>",
+        "<!--",
+        "<a b='",
+        "&",
+        "&#",
+        "&nb",
+        "\\",
+        "[a]: b\n",
+        "[^a]:\n",
+        "|",
+        "~",
+        "sentbyshantytow ",
+        "$\\a",
+        "🤖",
+        "ᄀ\u{1160}",
+        "s\u{301}",
+        "\n",
+        "<details>\n\n",
+    ] {
+        let start = std::time::Instant::now();
+        let out = invoke(home.path(), &with_body(&format!("a{}", fill(unit))));
+        // An answer, not a crash.
+        assert!(matches!(out.status.code(), Some(0 | 1)), "{unit:?} {out:?}");
+        let took = start.elapsed().as_secs();
+        assert!(took < 60, "{unit:?} took {took}s");
+    }
+}
+
+/// Random Markdown in front of the footer. Whatever is permitted must satisfy a
+/// check that shares no code with the command: the parser's own HTML.
+#[test]
+fn generated_bodies_keep_the_promise() {
+    const PIECES: [&str; 44] = [
+        "text",
+        "text",
+        " ",
+        " ",
+        "\n",
+        "\n",
+        "\n\n",
+        "\n\n",
+        "\n\n",
+        "\r\n",
+        "\r\n\r\n",
+        "    ",
+        "\t",
+        "- ",
+        "1. ",
+        "> ",
+        "# ",
+        "```",
+        "```\n",
+        "~~~\n",
+        "`",
+        "``",
+        "*",
+        "**",
+        "|",
+        "| - |\n",
+        "<details>",
+        "</details>",
+        "<div>",
+        "</div>",
+        "<b>",
+        "</b>",
+        "<td>",
+        "<pre>",
+        "</pre>",
+        "<!--",
+        "-->",
+        "<br>",
+        "[a](b)",
+        "[a]: ",
+        "[^1]",
+        "[^1]: ",
+        "\\",
+        "<",
+    ];
+    let home = configured();
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut random = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        usize::try_from(seed % below as u64).unwrap()
+    };
+    let (mut permitted, mut rejected) = (0, 0);
+    for _ in 0..600 {
+        let mut body = String::from("a");
+        for _ in 0..random(12) {
+            body.push_str(PIECES[random(PIECES.len())]);
+        }
+        let out = invoke(home.path(), &with_body(&body));
+        if !out.status.success() {
+            assert!(out.stdout.is_empty());
+            rejected += 1;
+            continue;
+        }
+        permitted += 1;
+        let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let reply = reply["body"].as_str().unwrap();
+        let kept = body.trim_end_matches(['\r', '\n']);
+        assert_eq!(reply, format!("{kept}\n\n{FOOTER}"));
+        shows_one_last_attribution(reply);
+    }
+    assert!(permitted > 100 && rejected > 100, "{permitted} {rejected}");
+}
+
+fn shows_one_last_attribution(body: &str) {
+    const SHOWN: &str = "<p>-- 🤖🏠 Sent by <a href=\"https://github.com/intigraph/shantytown\">\
+                         Shantytown</a> agent <code>job-7</code></p>\n";
+    let mut options = comrak::Options::default();
+    options.extension.table = true;
+    options.extension.footnotes = true;
+    options.render.r#unsafe = true;
+    let html = comrak::markdown_to_html(body, &options);
+    let before = html
+        .strip_suffix(SHOWN)
+        .unwrap_or_else(|| panic!("{body:?} gives {html}"));
+    assert!(!before.contains("Sent by"), "{body:?} gives {html}");
+    let mut text = before.to_owned();
+    while let Some((start, rest)) = text.split_once("<!--") {
+        let (_, end) = rest.split_once("-->").expect("closed comment");
+        text = format!("{start}{end}");
+    }
+    for name in ["details", "div", "b", "td", "pre", "table", "blockquote"] {
+        let count = |tag: String| text.matches(&tag).count();
+        let (start, end) = (count(format!("<{name}>")), count(format!("</{name}>")));
+        assert_eq!(start, end, "{name} in {body:?} gives {html}");
+    }
+}

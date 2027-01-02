@@ -135,9 +135,8 @@ The controller must verify the positive repository ID, canonical GitHub
 destination, operation and target, bind the original agent from its session
 or job record, and protect HOME and the executable. Never forward untrusted
 requests directly. The command cannot authenticate its caller. Send only the
-returned JSON object's `body` on exit zero for that exact request. It ends
-with one separate attribution paragraph. A conflicting or duplicate footer,
-any error, or missing or malformed output blocks the send.
+returned JSON object's `body` on exit zero for that exact request. Any error,
+or missing or malformed output, blocks the send.
 
 The six fields above are the entire protocol. For queued sends the controller
 must independently match the original author to the bound job before calling
@@ -149,6 +148,55 @@ The final paragraph for a verified author named `job-7` is exactly
 ```text
 -- 🤖🏠 Sent by [Shantytown](https://github.com/intigraph/shantytown) agent `job-7`
 ```
+
+The command never repairs the agent's text. It returns the text unchanged, apart
+from line breaks at the very end, and adds the footer if it is not there yet.
+Running it again on its own output gives the same bytes.
+
+### What the footer check refuses
+
+The command parses the final body as GitHub Flavored Markdown and refuses it
+unless the last top-level block is a paragraph that is exactly the footer of
+the verified agent. When in doubt it refuses, with the same fixed message.
+
+| Refused | Examples |
+|---|---|
+| The footer would not be a visible paragraph | An open comment, code fence or `<pre>`. A footer in a list, quote, table, footnote or link definition |
+| Raw HTML that may still be open | `<details>`, `<div hidden>` or `<table>` without its end tag, end tags in the wrong order, `<div/>` |
+| HTML elements outside a fixed list | `<template>`, `<svg>`, `<script>`, `<bdo>`, and placeholders such as `<name>` outside code |
+| Footnotes | GitHub shows them after the last paragraph |
+| A second attribution | The words "Sent by Shantytown" anywhere in the body, also in code, comments and attributes, or the robot and house emoji side by side |
+| Characters that parsers or readers take differently | NUL, a carriage return without a line feed, and text direction overrides |
+| Nesting deeper than 50 levels | Quotes in quotes, lists in lists |
+
+The second attribution is matched on its letters. Spaces, invisible characters,
+character references, line breaks, case, accents, emphasis, links, punctuation
+and lookalike letters make no difference. Ordinary text with these words is
+refused too, so rephrase it. Write tags and placeholders as code: GitHub drops
+an unknown tag such as `<name>` from the displayed text anyway.
+
+Closed code blocks, closed `<details>`, tables, lists, task lists, images and
+comments pass.
+
+### Limits of the footer check
+
+GitHub's own rendering was not tried. The parser is
+[comrak](https://github.com/kivikakk/comrak), a Rust port of GitHub's published
+`cmark-gfm`. The version and settings that GitHub runs are not public. Known
+differences, and what the command does about them:
+
+- Older `cmark-gfm` versions stop reading code spans after an unmatched run of
+  backticks. A paragraph with a stray backtick and a `<` inside a code span is refused.
+- Older versions do not accept `--` inside an inline comment. Such a comment is
+  refused if it contains a `<`.
+- The parsers limit nesting differently. The command stops far below either limit.
+- GitHub cleans the HTML after parsing and then adds emoji, mentions, alerts,
+  math and diagrams. The command does not run these steps. It knows the robot
+  and house emoji names and ignores the names of math commands. Text that only
+  appears when a formula or diagram is drawn is not checked.
+
+Another wording, such as "Posted by another agent", is not recognized as a second
+attribution unless it has the emoji pair. Nor is text inside an image.
 
 ### Early hook checks
 
