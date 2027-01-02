@@ -3781,9 +3781,27 @@ owners grants no automatic permissions.</p>
 allow prints nothing. When the projection or the rule pair is missing there
 is no verdict, so the checks are inactive and silent, and each miss is counted
 as <code>github_policy_unknown</code> in the metrics spool. Session start reports an
-unreachable projection once, but not a missing endpoint or rule pair. Aliases, scripts, raw APIs,
-browser actions and queued delivery may bypass hook recognition. Keep the
-protected controller check at the final send boundary on every attempt.</p>
+unreachable projection once, but not a missing endpoint or rule pair.</p>
+<p>Pre-bash recognizes these forms of <code>gh</code>, with options before or after the verb:</p>
+<ul>
+<li><code>gh pr</code> and <code>gh issue</code> with <code>create</code>, <code>new</code> or <code>comment</code>, and <code>gh pr review</code>,
+whatever their options are.</li>
+<li><code>gh pr</code> and <code>gh issue</code> with <code>edit</code>, <code>close</code> or <code>reopen</code>, when they carry a
+body, a body file or a comment. The value may be a separate word or joined to
+the option, as in <code>-bText</code>, <code>-Ffile</code> or <code>--body=Text</code>.</li>
+</ul>
+<p>It does not recognize these, which can also publish text:</p>
+<ul>
+<li><code>gh api</code>, also when it writes a comment, review or description.</li>
+<li><code>gh release create</code> and <code>gh release edit</code>, with <code>--notes</code> or <code>--notes-file</code>.</li>
+<li><code>gh pr merge</code> with a commit subject or body, and <code>gh pr revert</code>.</li>
+<li>A changed title without a body, and <code>gh pr edit</code> or <code>gh issue edit</code> without
+options, which asks for the text in a terminal.</li>
+<li>Other commands such as <code>gh gist</code>, <code>gh project</code> and <code>gh label</code>.</li>
+<li>A group or verb from a shell variable, a <code>gh</code> alias or extension, a script
+file, another program, a browser and queued delivery.</li>
+</ul>
+<p>Keep the protected controller check at the final send boundary on every attempt.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="replay-measuring-a-rule-before-it-refuses-anything"><a class="header" href="#replay-measuring-a-rule-before-it-refuses-anything">Replay: measuring a rule before it refuses anything</a></h1>
 <p>The promotion ladder in <a href="https://github.com/scbrown/yupana/blob/main/docs/work-scoped-governance.md">work-scoped governance</a> gates the move from <code>advise</code> to
 <code>enforce</code> on evidence, not on a date: <em>would this rule have blocked anything that
