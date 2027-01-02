@@ -278,6 +278,13 @@ fn work_is_bounded_near_the_size_limit() {
         "<b title='by'>a</b> ",
         ":a:",
         "$a$ ",
+        // Hidden parts in every combination, and a formula in any order.
+        "$:a:\\b{",
+        ":a$",
+        "$\\a y b t n e s ",
+        "\\a sent yb n wo ty nt ha s ",
+        "`$`\u{3164}",
+        "\\a\n\n",
         "<details><summary>a</summary>b</details>\n",
     ] {
         let start = std::time::Instant::now();
@@ -293,7 +300,7 @@ fn work_is_bounded_near_the_size_limit() {
 /// check that shares no code with the command: the parser's own HTML.
 #[test]
 fn generated_bodies_keep_the_promise() {
-    const PIECES: [&str; 72] = [
+    const PIECES: [&str; 92] = [
         "text",
         "text",
         " ",
@@ -367,6 +374,42 @@ fn generated_bodies_keep_the_promise() {
         "&rlm;",
         "א ",
         "🤖🏠",
+        // Small text, blank characters, formulas and names of emoji.
+        "<sub>",
+        "</sub>",
+        "<sub><sup>",
+        "</sup></sub>",
+        "<small><kbd>x",
+        "</kbd></small>",
+        "`code`",
+        "#### ",
+        "\u{3164}",
+        "&#x3164;",
+        "\u{2800}",
+        "\u{1160}",
+        "$",
+        "$\\phantom{x}$",
+        "\\text{",
+        "}",
+        "🤖",
+        "🏠",
+        ":robot:",
+        ":house:",
+    ];
+    // What can stand between the parts of a claim. Only the last two keep it apart.
+    const GAPS: [&str; 12] = [
+        " ",
+        "<sub><sub><sub>LONG</sub></sub></sub>",
+        "<small><kbd><sup>LONG</sup></kbd></small>",
+        "<sub><sup>`LONG`</sup></sub>",
+        "\u{3164}\u{3164}\u{3164}\u{3164}\u{3164}\u{3164}\u{3164}\u{3164}\u{3164}\u{3164}",
+        "&#x3164;&#x3164;&#x3164;&#x3164;&#x3164;&#x3164;&#x3164;&#x3164;&#x3164;&#x3164;",
+        "\u{2800}",
+        "$\\phantom{LONG}$",
+        "$LONG$",
+        " costs $5 ",
+        "LONG",
+        "<sub><sup>LONG</sup></sub>",
     ];
     let home = configured();
     let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
@@ -376,11 +419,27 @@ fn generated_bodies_keep_the_promise() {
         seed ^= seed << 17;
         usize::try_from(seed % below as u64).unwrap()
     };
+    let long = "ordinary words that fill more than the whole window of forty letters";
     let (mut permitted, mut rejected) = (0, 0);
-    for _ in 0..1500 {
+    for round in 0..2400 {
         let mut body = String::from("a");
-        for _ in 0..random(10) {
-            body.push_str(PIECES[random(PIECES.len())]);
+        if round % 3 == 0 {
+            let claim = [
+                ["Sent", "by", "Shantytown"],
+                ["Sent", "by", "[x](https://github.com/intigraph/shantytown)"],
+                ["", "🤖", "🏠"],
+                ["", ":robot:", ":house:"],
+            ][random(4)];
+            for part in claim {
+                for _ in 0..=random(3) {
+                    body.push_str(&GAPS[random(GAPS.len())].replace("LONG", long));
+                }
+                body.push_str(part);
+            }
+        } else {
+            for _ in 0..random(10) {
+                body.push_str(PIECES[random(PIECES.len())]);
+            }
         }
         let out = invoke(home.path(), &with_body(&body));
         if !out.status.success() {
@@ -395,7 +454,36 @@ fn generated_bodies_keep_the_promise() {
         assert_eq!(reply, format!("{kept}\n\n{FOOTER}"));
         shows_one_last_attribution(reply);
     }
+    println!("{permitted} permitted, {rejected} refused, none wrong");
     assert!(permitted > 100 && rejected > 100, "{permitted} {rejected}");
+}
+
+/// The text of `html` without what a reader cannot see: text inside more than two
+/// elements that make it smaller, and blank characters.
+fn seen(html: &str) -> String {
+    let tag = regex::Regex::new("<(/?)([a-zA-Z0-9]+)[^>]*>").unwrap();
+    let smaller = [
+        "sub", "sup", "small", "kbd", "code", "pre", "h4", "h5", "h6",
+    ];
+    let (mut text, mut depth, mut at) = (String::new(), 0, 0);
+    for found in tag.captures_iter(html) {
+        let whole = found.get(0).unwrap();
+        if depth <= 2 {
+            text.push_str(&html[at..whole.start()]);
+        }
+        at = whole.end();
+        if smaller.contains(&&found[2]) {
+            depth = if found[1].is_empty() {
+                depth + 1
+            } else {
+                depth - 1
+            };
+        }
+    }
+    text.push_str(&html[at..]);
+    let blank = r"[\p{Default_Ignorable_Code_Point}\x{2800}]|&#x3164;";
+    let blank = regex::Regex::new(blank).unwrap();
+    blank.replace_all(&text, "").into_owned()
 }
 
 fn shows_one_last_attribution(body: &str) {
@@ -424,12 +512,19 @@ fn shows_one_last_attribution(body: &str) {
         let (start, end) = (count(format!("<{name}>")), count(format!("</{name}>")));
         assert_eq!(start, end, "{name} in {body:?} gives {html}");
     } // The project, by name or behind a link, close after the claim.
-    let claim = "(?is)Sent\\s+by\\W+(https?\\W|www|github|com|intigraph|\\W)*Shantytown";
+    let claim = "(?is)Sent\\s*by\\W*(https?\\W|www|github|com|intigraph|\\W)*Shantytown|🤖\\s*🏠";
     let claim = regex::Regex::new(claim).unwrap();
     let links =
         regex::Regex::new("<a href=.https://github.com/intigraph/shantytown[^>]*>").unwrap();
-    let tags = regex::Regex::new("<[^>]*>").unwrap();
     let text = links.replace_all(&text, " Shantytown ");
-    let text = tags.replace_all(&text, "");
+    let text = seen(&text)
+        .replace(":robot:", "🤖")
+        .replace(":house:", "🏠");
     assert!(!claim.is_match(&text), "{body:?} gives {html}");
+    // Without the formulas: each dollar sign may be the first one of a formula.
+    let formula = regex::Regex::new(r"\$[^$]*\$").unwrap();
+    for (at, _) in text.match_indices('$').take(50) {
+        let text = format!("{}{}", &text[..at], formula.replace_all(&text[at..], ""));
+        assert!(!claim.is_match(&text), "{body:?} gives {html}");
+    }
 }

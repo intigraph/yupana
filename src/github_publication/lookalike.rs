@@ -4,7 +4,7 @@
 //! count, and lookalike letters count as the letter they imitate.
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 /// Stands for a picture or symbol that can be any letter.
 pub(super) const ANY: char = '\u{E000}';
@@ -38,7 +38,7 @@ pub(super) enum Reading {
     Maybe(u8),
     /// An unknown letter: any letter, or a separator.
     Unknown,
-    /// Spacing, punctuation, emoji, accents and invisible characters.
+    /// Spacing, punctuation, emoji, and everything that `takes_no_room`.
     Separator,
 }
 
@@ -55,6 +55,9 @@ fn shapes() -> &'static HashMap<char, u8> {
 pub(super) fn read(c: char) -> Reading {
     if c.is_ascii_alphabetic() {
         return Reading::Letter(c.to_ascii_lowercase() as u8);
+    }
+    if takes_no_room(c) {
+        return Reading::Separator;
     }
     let code = u32::from(c);
     // Letters drawn as emoji, which have no decomposition.
@@ -82,6 +85,24 @@ pub(super) fn any_reading(c: char, mut found: impl FnMut(Reading) -> bool) -> bo
     std::iter::once(c).nfkd().any(|part| found(read(part)))
 }
 
+/// Characters that put no letter on the line, although Unicode counts some of
+/// them as letters. They cannot keep two words apart:
+/// - the property `Default_Ignorable_Code_Point`, from `DerivedCoreProperties.txt`
+///   of Unicode 16.0, which a test below compares with the `regex` crate;
+/// - blank characters outside it: the Braille blank, the Egyptian blanks and the
+///   null notehead, from the names in `UnicodeData.txt` of Unicode 16.0;
+/// - combining marks, which are drawn on the letter before them.
+pub(super) fn takes_no_room(c: char) -> bool {
+    is_combining_mark(c)
+        || matches!(c,
+            '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+            | '\u{FFA0}' | '\u{FFF0}'..='\u{FFF8}' | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}')
+        || matches!(c, '\u{2800}' | '\u{13441}' | '\u{13442}' | '\u{1D159}')
+}
+
 /// Letters that are written from right to left: the blocks that Unicode keeps
 /// for them. Around such letters, the other words can be displayed in another
 /// order.
@@ -97,4 +118,24 @@ pub(super) fn turns_text(c: char) -> bool {
     matches!(c,
         '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
         | '\u{2066}'..='\u{2069}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_ignorable_character_takes_no_room() {
+        let ignorable = regex::Regex::new(r"^\p{Default_Ignorable_Code_Point}$").unwrap();
+        let mut others = Vec::new();
+        for c in '\0'..=char::MAX {
+            let listed = takes_no_room(c);
+            if ignorable.is_match(c.encode_utf8(&mut [0; 4])) {
+                assert!(listed && read(c) == Reading::Separator, "{c:?}");
+            } else if listed && !is_combining_mark(c) {
+                others.push(u32::from(c));
+            }
+        }
+        assert_eq!(others, [0x2800, 0x13441, 0x13442, 0x1D159]);
+    }
 }

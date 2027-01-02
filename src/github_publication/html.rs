@@ -5,7 +5,7 @@
 //! cannot leave an element open around the text that follows.
 use super::entity::decode;
 use super::lookalike::turns_text;
-use super::visible::{aside, Visible};
+use super::visible::{aside, Visible, SMALLER};
 
 /// Elements that GitHub displays and that need an end tag. Left out on purpose:
 /// `bdo` and `bdi`, which can reverse text; `rp`, which hides it; `ruby`, `rt`
@@ -154,6 +154,9 @@ impl Open {
         if self.0.len() >= DEEPEST {
             return None;
         }
+        if SMALLER.contains(&name) {
+            out.shrink()?;
+        }
         let start = out.position();
         match name {
             // Its summary is in view, the rest only after a click.
@@ -180,6 +183,9 @@ impl Open {
         }
         if element.refers {
             out.refer_to_project();
+        }
+        if SMALLER.contains(&element.name) {
+            out.grow();
         }
         match element.name {
             "details" | "del" | "s" | "strike" => out.sure(),

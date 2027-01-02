@@ -17,7 +17,7 @@ const DEEPEST: usize = 50;
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Code blocks that GitHub draws as a picture, so that their text is not in view.
-const DRAWN: [&str; 5] = ["math", "mermaid", "geojson", "topojson", "stl"];
+const DRAWN: [&str; 4] = ["mermaid", "geojson", "topojson", "stl"];
 
 /// True when the last block of `body` is the attribution of `name`, visible and
 /// on its own, and nothing before it looks like another attribution.
@@ -94,13 +94,16 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             Start(node) => node,
             End(node) => {
                 let (_, start) = path.pop()?;
+                if smaller(&node.data().value) {
+                    seen.grow();
+                }
                 match &node.data().value {
                     NodeValue::Table(_) => seen.table(start)?,
                     NodeValue::Link(link) => {
                         seen.refer(&link.url)?;
                     }
                     NodeValue::Image(_) | NodeValue::Strikethrough(_) => seen.sure(),
-                    value if value.block() => seen.push("\n")?,
+                    value if value.block() => seen.push("\n\n")?,
                     _ => {}
                 }
                 continue;
@@ -120,6 +123,9 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             NodeValue::Text(text) if blank(text) => {}
             _ => open.content()?,
         }
+        if smaller(&data.value) {
+            seen.shrink()?;
+        }
         match &data.value {
             NodeValue::Text(text) => {
                 ticks.stray |= text.contains('`');
@@ -131,7 +137,10 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             }
             NodeValue::CodeBlock(code) => {
                 let language = code.info.split_whitespace().next().unwrap_or_default();
-                if DRAWN.iter().any(|d| language.eq_ignore_ascii_case(d)) {
+                if language.eq_ignore_ascii_case("math") {
+                    // One formula, whatever lines it has.
+                    seen.push_unsure(&code.literal.replace('\n', " "))?;
+                } else if DRAWN.iter().any(|d| language.eq_ignore_ascii_case(d)) {
                     seen.push_unsure(&code.literal)?;
                 } else {
                     seen.push(&code.literal)?;
@@ -171,6 +180,15 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
         }
     }
     open.is_empty().then_some(seen)
+}
+
+/// The Markdown forms of the elements in `SMALLER`.
+fn smaller(value: &NodeValue) -> bool {
+    match value {
+        NodeValue::Code(_) | NodeValue::CodeBlock(_) => true,
+        NodeValue::Heading(heading) => heading.level >= 4,
+        _ => false,
+    }
 }
 
 /// Older cmark-gfm versions stop reading code spans after an unmatched run of

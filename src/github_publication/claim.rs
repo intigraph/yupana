@@ -3,9 +3,8 @@
 //! The claim is "Sent by", followed by a reference to the project: its name, or
 //! a link to it. The match is on letters, not bytes. A different wording is a
 //! different claim and is out of reach here.
-use super::lookalike::{any_reading, read, right_to_left, Reading, ANY};
-use regex::{Captures, Regex};
-use std::borrow::Cow;
+use super::lookalike::{any_reading, read, right_to_left, takes_no_room, Reading, ANY};
+use regex::Regex;
 use std::sync::OnceLock;
 
 /// Marks inside a text. Control characters of the body never reach it.
@@ -14,6 +13,9 @@ pub(super) const REFERENCE: char = '\u{1}';
 /// The start and the end of a part that may be out of view:
 pub(super) const UNSURE: char = '\u{2}';
 pub(super) const SURE: char = '\u{3}';
+/// The start and the end of a paragraph that may have a formula:
+const FORMULA: char = '\u{4}';
+const PROSE: char = '\u{5}';
 
 /// The name, and the same letters with `w` drawn as `vv`.
 const NAMES: [&[u8]; 2] = [b"shantytown", b"shantytovvn"];
@@ -92,6 +94,9 @@ struct Progress {
     left: u8,
     /// A link to the project covers a part of "Sent by".
     linked: bool,
+    /// The last thing in view was a robot, or a house, as in the footer.
+    robot: bool,
+    house: bool,
 }
 
 impl Progress {
@@ -101,6 +106,8 @@ impl Progress {
             names: NAMES.map(|name| Word::new(name, unknown)),
             left: 0,
             linked: false,
+            robot: false,
+            house: false,
         }
     }
 
@@ -122,6 +129,29 @@ impl Progress {
         complete
     }
 
+    /// Read one character as it is displayed. True once the claim is complete,
+    /// or when a robot and a house stand side by side.
+    fn see(&mut self, c: char) -> bool {
+        let pair = match c {
+            '🤖' => {
+                self.robot = true;
+                self.house
+            }
+            '🏠' | '🏡' | '🏘' | '🏚' => {
+                self.house = true;
+                self.robot
+            }
+            // Nothing between them that a reader sees, or that a formula shows.
+            c if takes_no_room(c) || r"$\{}~".contains(c) => false,
+            c if c.is_alphanumeric() || c.is_ascii_punctuation() => {
+                (self.robot, self.house) = (false, false);
+                false
+            }
+            _ => false,
+        };
+        pair || any_reading(c, |reading| self.push(reading))
+    }
+
     fn refer(&mut self) -> bool {
         self.linked |= self.sent.live;
         self.left > 0
@@ -134,11 +164,24 @@ impl Progress {
         }
         self.left = self.left.max(other.left);
         self.linked |= other.linked;
+        self.robot |= other.robot;
+        self.house |= other.house;
+    }
+
+    /// Add `other` as a piece that can come before any other piece. The emoji
+    /// count only in the order in which they are written.
+    fn collect(&mut self, other: &Self) {
+        self.merge(other);
+        (self.robot, self.house) = (false, false);
     }
 }
 
 /// Look for the claim in `text`. With `cut`, the pieces between the characters
 /// it selects may be displayed in any order.
+///
+/// Where GitHub may draw a part differently or not at all, both readings go on
+/// from there as one `Progress`. So they count in every combination, and the
+/// work does not grow with the number of combinations.
 fn claims(text: &str, cut: Option<fn(char) -> bool>) -> bool {
     // Over several pieces, letters of unknown shape would add up to anything.
     let mut reached = Progress::new(if cut.is_some() { 1 } else { 3 });
@@ -146,10 +189,25 @@ fn claims(text: &str, cut: Option<fn(char) -> bool>) -> bool {
         let before = reached.clone();
         let mut now = reached.clone();
         let mut in_view = Vec::new();
-        for c in text.chars() {
+        // Before each `$` so far: a formula can start there.
+        let mut dollars = reached.clone();
+        // Before the last colon, and where the name after it starts.
+        let mut colon: Option<(Progress, usize)> = None;
+        // Before each word of this formula.
+        let mut words: Option<Progress> = None;
+        for (at, c) in text.char_indices() {
             if cut.is_some_and(|cut| cut(c)) {
-                reached.merge(&now);
+                reached.collect(&now);
                 now = reached.clone();
+            }
+            if let Some(words) = &mut words {
+                if !matches!(read(c), Reading::Letter(_) | Reading::Unknown) {
+                    words.merge(&now);
+                    now = words.clone();
+                }
+            }
+            if !(c.is_ascii_alphanumeric() || ":_+-".contains(c)) {
+                colon = None;
             }
             let complete = match c {
                 REFERENCE => now.refer(),
@@ -163,13 +221,38 @@ fn claims(text: &str, cut: Option<fn(char) -> bool>) -> bool {
                     }
                     false
                 }
-                c => any_reading(c, |reading| now.push(reading)),
+                FORMULA => {
+                    words = Some(now.clone());
+                    false
+                }
+                PROSE => {
+                    words = None;
+                    false
+                }
+                '$' => {
+                    let start = now.clone();
+                    let complete = now.see(c);
+                    now.merge(&dollars);
+                    dollars.merge(&start);
+                    complete
+                }
+                ':' => {
+                    let start = now.clone();
+                    let mut complete = now.see(c);
+                    if let Some((mut drawn, name)) = colon.take().filter(|(_, n)| *n < at) {
+                        complete |= drawn.see(picture(&text[name..at]));
+                        now.merge(&drawn);
+                    }
+                    colon = Some((start, at + 1));
+                    complete
+                }
+                c => now.see(c),
             };
             if complete {
                 return true;
             }
         }
-        reached.merge(&now);
+        reached.collect(&now);
         if cut.is_none() || reached == before {
             return false;
         }
@@ -177,80 +260,70 @@ fn claims(text: &str, cut: Option<fn(char) -> bool>) -> bool {
     true // Not settled, so not certain.
 }
 
-/// The text, and a copy for each kind of part in it that GitHub draws differently.
-fn drawn(text: &str) -> Vec<Cow<'_, str>> {
-    static PATTERNS: OnceLock<[Regex; 4]> = OnceLock::new();
-    let [signs, names, commands, formulas] = PATTERNS.get_or_init(|| {
-        [
-            r"(?i):(?:(robot)|house|houses|house_with_garden|derelict_house):",
-            r":[A-Za-z0-9_+-]+:",
-            r"\\[A-Za-z]+",
-            r"\$\$[^$\x01-\x03]*\$\$|\$[^$\x01-\x03]*\$",
-        ]
-        .map(|pattern| Regex::new(pattern).unwrap_or_else(|_| unreachable!("fixed pattern")))
-    });
-    let sign = |found: &Captures<'_>| {
-        if found.get(1).is_some() {
-            "🤖"
-        } else {
-            "🏠"
-        }
-    };
-    let emoji = match signs.replace_all(text, sign) {
-        Cow::Borrowed(text) => names.replace_all(text, ANY.to_string()),
-        Cow::Owned(text) => names
-            .replace_all(&text, ANY.to_string())
-            .into_owned()
-            .into(),
-    };
-    let changed = [
-        emoji,
-        commands.replace_all(text, ""),
-        formulas.replace_all(text, ""),
-    ];
-    std::iter::once(text.into())
-        .chain(changed.into_iter().filter(|c| matches!(c, Cow::Owned(_))))
-        .collect()
+/// What GitHub draws for `:name:`.
+fn picture(name: &str) -> char {
+    match name.to_ascii_lowercase().as_str() {
+        "robot" => '🤖',
+        "house" | "houses" | "house_with_garden" | "derelict_house" => '🏠',
+        _ => ANY,
+    }
 }
 
-/// True when a robot and a house stand side by side, as in the footer.
-fn shows_signature(text: &str) -> bool {
-    let (mut robot, mut house) = (false, false);
-    let mut in_view = Vec::new();
-    for c in text.chars() {
-        match c {
-            UNSURE => in_view.push((robot, house)),
-            SURE => {
-                let without = in_view.pop().unwrap_or_default();
-                (robot, house) = (robot | without.0, house | without.1);
-            }
-            '🤖' => robot = true,
-            '🏠' | '🏡' | '🏘' | '🏚' => house = true,
-            c if c.is_alphanumeric() || c.is_ascii_punctuation() => (robot, house) = (false, false),
-            _ => {}
-        }
-        if robot && house {
-            return true;
+/// A line or a paragraph that may have a formula. GitHub keeps each formula
+/// within one paragraph.
+fn has_command(part: &str) -> bool {
+    static COMMAND: OnceLock<Regex> = OnceLock::new();
+    COMMAND
+        .get_or_init(|| {
+            Regex::new(r"\\[A-Za-z,;:! ]").unwrap_or_else(|_| unreachable!("fixed pattern"))
+        })
+        .is_match(part)
+}
+
+/// The paragraphs of `text`, with the blank lines after them.
+fn paragraphs(text: &str) -> impl Iterator<Item = &str> {
+    static PARAGRAPH: OnceLock<Regex> = OnceLock::new();
+    PARAGRAPH
+        .get_or_init(|| {
+            Regex::new(r"(?s).+?(?:\n\s*\n|\z)").unwrap_or_else(|_| unreachable!("fixed pattern"))
+        })
+        .find_iter(text)
+        .map(|found| found.as_str())
+}
+
+/// Mark the paragraphs in which a formula can hide or shrink any word.
+fn marked(text: &str) -> String {
+    let mut marked = String::with_capacity(text.len());
+    for part in paragraphs(text) {
+        if has_command(part) {
+            marked.push(FORMULA);
+            marked.push_str(part);
+            marked.push(PROSE);
+        } else {
+            marked.push_str(part);
         }
     }
-    false
+    marked
 }
 
 /// True when a reader may see an attribution in `text`.
 pub(super) fn attributes(text: &str) -> bool {
-    let between_words = |c| right_to_left(c) || read(c) == Reading::Separator;
-    let mixed = text.contains(right_to_left);
-    drawn(text).iter().any(|text| {
-        shows_signature(text) || claims(text, None) || (mixed && claims(text, Some(between_words)))
-    })
+    let any_order = |text: &str| {
+        claims(
+            text,
+            Some(|c| right_to_left(c) || read(c) == Reading::Separator),
+        )
+    };
+    claims(&marked(text), None)
+        || (text.contains(right_to_left) && any_order(text))
+        // The commands of a formula can also move its words.
+        || paragraphs(text).any(|part| has_command(part) && any_order(part))
 }
 
 /// The same for a table. Its cells, one on each line of `text`, are read along
 /// the rows or along the columns.
 pub(super) fn table_attributes(text: &str) -> bool {
-    drawn(text)
-        .iter()
-        .any(|text| claims(text, Some(|c| c == '\n')))
+    claims(&marked(text), Some(|c| c == '\n'))
 }
 
 /// True when the address `url` contains the name of the project.
