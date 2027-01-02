@@ -269,13 +269,14 @@ fn picture(name: &str) -> char {
     }
 }
 
-/// A line or a paragraph that may have a formula. GitHub keeps each formula
-/// within one paragraph.
+/// True when `part` may have a formula with commands or comments. GitHub keeps
+/// each formula within one paragraph.
 fn has_command(part: &str) -> bool {
     static COMMAND: OnceLock<Regex> = OnceLock::new();
     COMMAND
         .get_or_init(|| {
-            Regex::new(r"\\[A-Za-z,;:! ]").unwrap_or_else(|_| unreachable!("fixed pattern"))
+            Regex::new(r"(?s)\\[A-Za-z,;:! ]|\$.*%")
+                .unwrap_or_else(|_| unreachable!("fixed pattern"))
         })
         .is_match(part)
 }

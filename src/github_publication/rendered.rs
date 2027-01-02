@@ -138,8 +138,9 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             NodeValue::CodeBlock(code) => {
                 let language = code.info.split_whitespace().next().unwrap_or_default();
                 if language.eq_ignore_ascii_case("math") {
-                    // One formula, whatever lines it has.
-                    seen.push_unsure(&code.literal.replace('\n', " "))?;
+                    // One formula, also over blank lines.
+                    let formula = code.literal.replace('\n', " ");
+                    seen.push_unsure(&format!("${formula}$"))?;
                 } else if DRAWN.iter().any(|d| language.eq_ignore_ascii_case(d)) {
                     seen.push_unsure(&code.literal)?;
                 } else {

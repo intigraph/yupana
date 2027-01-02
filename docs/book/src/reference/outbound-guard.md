@@ -170,11 +170,13 @@ the verified agent. When in doubt it refuses, with the same fixed message.
 | A second attribution | "Sent by" and then a reference to the project, anywhere in the body. The robot and house emoji side by side, also as `:robot:` and `:house:` or `:derelict_house:` |
 | Invisible direction characters | Every character with the Unicode property `Bidi_Control`, also as an entity such as `&rlm;`, and also in code |
 | Characters that parsers take differently | NUL, and a carriage return without a line feed |
+| Text too small to read | More than two nested elements that make text smaller, such as `<sub><sub><sub>`. See below |
 | Nesting deeper than 50 levels | Quotes in quotes, lists in lists |
 
 A second attribution counts in code, comments and tooltips too. It is matched on
 its letters: spaces, invisible characters, character references, line breaks,
 case, accents, emphasis, punctuation and lookalike letters make no difference.
+Text that a reader cannot see is no distance between two words.
 
 - **Reference.** This is the project name in any form, such as `Shantytown`,
   `intigraph/shantytown` or a bare URL. It is also a link or image that leads to
@@ -183,7 +185,23 @@ case, accents, emphasis, punctuation and lookalike letters make no difference.
   before it passes.
 - **Text that may be out of view.** The body of `<details>`, the alternative text
   of an image, struck-out text, a formula and the source of a diagram are judged
-  both with and without that text.
+  both with and without that text, in every combination.
+- **Small text.** These elements count, in HTML and in Markdown together: `sub`,
+  `sup`, `small`, `code`, `tt`, `samp`, `kbd`, `pre` and `h4` to `h6`. They are
+  the ones that GitHub's published style sheet (`@primer/css` 22.3.5) or a
+  browser shows smaller, and `h4`. Two levels pass, because `<sub><sup>` is in
+  use and still readable: at 75% each, 16 pixels become 9. A third level leaves
+  less than 7, so it is refused whatever the text says. A code span in
+  `<sub><sup>` is a third level.
+- **Blank characters.** These count as spacing: all characters with the Unicode
+  property `Default_Ignorable_Code_Point` (`DerivedCoreProperties.txt`, Unicode
+  16.0), such as the Hangul fillers; the blank characters U+2800, U+13441,
+  U+13442 and U+1D159 outside that property; and combining marks, which are drawn
+  on the letter before them.
+- **Formulas.** Any text between two dollar signs may be a formula. A paragraph
+  with a command such as `\phantom`, or with a dollar sign and then a `%`, is
+  refused when its words could form the claim in any order, or with any of its
+  words left out.
 - **Tables.** The cells are checked in any order, because a reader can follow a
   column as well as a row.
 - **Right-to-left letters.** Hebrew, Arabic and similar letters can change the
@@ -207,7 +225,15 @@ own paragraph directly before the footer.
   unless it has the emoji pair. The same holds for a reference that starts more
   than 40 letters after "Sent by", or that uses a short link or another name.
 - **Pictures.** Text in an image is not read, nor is text that only appears when
-  a formula or diagram is drawn.
+  a formula or diagram is drawn, such as a letter written as its number
+  (`\unicode`) or the result of a macro.
+- **Diagrams.** The source of a diagram is judged as a whole. A comment inside it
+  counts as visible, and the order of its parts is the order in the source.
+- **Small or thin characters.** Superscript letters such as `ᵃ` and marks such as
+  the modifier apostrophe `ʼ` are letters for Unicode. They count as visible,
+  also inside two levels of small text. So does each emoji name, such as `:zap:`.
+- **The reader's settings.** The size of small text comes from the style sheet
+  above. An app, an email or a browser with other settings can show it smaller.
 - **Scrolled text.** Text beyond the right edge of a wide code block or table
   counts as visible.
 - **GitHub's own rendering.** It was not tried. The parser is
@@ -224,8 +250,8 @@ about them:
 - The parsers limit nesting differently. The command stops far below either limit.
 - GitHub cleans the HTML after parsing and then adds emoji, mentions, alerts,
   math and diagrams. The command does not run these steps. It knows the robot
-  and house emoji names, treats every other emoji name as an unknown letter, and
-  ignores the names of math commands.
+  and house emoji names, and treats every other emoji name as an unknown letter.
+  It does not know what a math command does, only that it may hide or move text.
 
 ### Early hook checks
 
