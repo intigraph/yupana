@@ -26,29 +26,72 @@ fn gh_send(words: &[String]) -> bool {
     if program.rsplit('/').next() != Some("gh") {
         return false;
     }
-    let mut args = args.iter().map(String::as_str).peekable();
-    while let Some(flag) = args.peek().copied() {
-        match flag {
-            "-R" | "--repo" => {
-                args.next();
-                args.next();
-            }
-            s if s.starts_with("--repo=") || s.starts_with("-R") => {
-                args.next();
-            }
-            _ => break,
-        }
-    }
-    match (args.next(), args.next()) {
-        (Some("pr" | "issue"), Some("create" | "comment")) | (Some("pr"), Some("review")) => true,
-        (Some("pr" | "issue"), Some("edit" | "close" | "reopen")) => args.any(|s| {
-            matches!(s, "-b" | "--body" | "--body-file" | "-c" | "--comment")
-                || s.starts_with("--body=")
-                || s.starts_with("--body-file=")
-                || s.starts_with("--comment=")
-        }),
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match (subcommand(&mut args), subcommand(&mut args)) {
+        (Some("pr" | "issue"), Some("create" | "new" | "comment"))
+        | (Some("pr"), Some("review")) => true,
+        (Some("pr" | "issue"), Some("edit" | "close" | "reopen")) => has_body(&args),
         _ => false,
     }
+}
+
+/// Takes the next command word out of `args`, by the rule `gh` uses. Options
+/// may stand before it, and they stay in `args` because the verb gets them.
+/// Here `gh` does not yet know which options are switches: except for help, an
+/// option without a joined value takes the next word.
+fn subcommand<'a>(args: &mut Vec<&'a str>) -> Option<&'a str> {
+    let mut at = 0;
+    loop {
+        let word = *args.get(at)?;
+        if !word.starts_with('-') {
+            return Some(args.remove(at));
+        }
+        if word == "--" {
+            return None;
+        }
+        let alone = word == "--help"
+            || word.contains('=')
+            || !word.starts_with("--") && word.chars().count() != 2;
+        at += if alone { 1 } else { 2 };
+    }
+}
+
+/// Whether the options of `edit`, `close` or `reopen` carry a body or comment.
+/// Values are skipped, so a title such as `-bold` is not read as `-b`. An
+/// option that is not listed here is taken for a switch: the word after it is
+/// still read, and a body there is not missed.
+fn has_body(args: &[&str]) -> bool {
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        if *word == "--" {
+            return false;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            match long.split_once('=').map_or(long, |(name, _)| name) {
+                "body" | "body-file" | "comment" => return true,
+                "repo" | "title" | "base" | "milestone" | "reason" | "add-assignee"
+                | "add-label" | "add-project" | "add-reviewer" | "remove-assignee"
+                | "remove-label" | "remove-project" | "remove-reviewer"
+                    if !long.contains('=') =>
+                {
+                    args.next();
+                }
+                _ => {}
+            }
+        } else if let Some(short) = word.strip_prefix('-') {
+            // `-d` is the only switch, so it alone can have a letter after it.
+            let rest = short.trim_start_matches('d');
+            match rest.chars().next() {
+                Some('b' | 'F' | 'c') => return true,
+                // The value is the rest of the word, or else the next one.
+                Some('R' | 't' | 'B' | 'm' | 'r') if rest.len() == 1 => {
+                    args.next();
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 pub(super) fn mcp(payload: &str) -> Outcome {
