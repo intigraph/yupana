@@ -3,8 +3,8 @@
 //! GitHub renders Markdown with cmark-gfm and then displays the HTML. `comrak`
 //! is a port of cmark-gfm. Where the two may differ, or where the result depends
 //! on a later GitHub step, the answer here is a refusal.
-use super::html::{Open, Visible};
-use super::lookalike::{claims_attribution, shows_signature};
+use super::html::{blank, Open};
+use super::visible::{aside, Visible};
 use super::{MARK, PROJECT};
 use comrak::nodes::{Node, NodeValue};
 use comrak::{try_parse_document, Arena, Options};
@@ -16,8 +16,8 @@ const DEEPEST: usize = 50;
 /// Ordinary 1 MiB bodies take well under a second.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// Direction overrides can show a text in the reverse order of its letters.
-const OVERRIDES: [char; 2] = ['\u{202D}', '\u{202E}'];
+/// Code blocks that GitHub draws as a picture, so that their text is not in view.
+const DRAWN: [&str; 5] = ["math", "mermaid", "geojson", "topojson", "stl"];
 
 /// True when the last block of `body` is the attribution of `name`, visible and
 /// on its own, and nothing before it looks like another attribution.
@@ -33,9 +33,10 @@ fn judge(body: &str, name: &str) -> Option<()> {
     if !separate || lone_return || prefix.trim().is_empty() || prefix.contains('\0') {
         return None;
     }
-    if prefix.contains(OVERRIDES) || claims_attribution(prefix) || shows_signature(prefix) {
-        return None;
-    }
+    // The source itself too: a copy of the footer is refused even as code.
+    let mut source = Visible::default();
+    source.push(prefix)?;
+    source.finish()?;
 
     let mut options = Options::default();
     options.extension.autolink = true;
@@ -51,15 +52,7 @@ fn judge(body: &str, name: &str) -> Option<()> {
     if !is_footer(footer, name) {
         return None;
     }
-    let seen = visible(root, footer)?;
-    for text in [&seen.text, &seen.with_alt] {
-        if text.contains(OVERRIDES) || claims_attribution(text) || shows_signature(text) {
-            return None;
-        }
-    }
-    // Math is displayed without the names of its commands.
-    let plain = regex::Regex::new(r"\\[A-Za-z]+").ok()?;
-    (!claims_attribution(&plain.replace_all(&seen.text, ""))).then_some(())
+    visible(root, footer)?.finish()
 }
 
 /// Exactly the paragraph that `MARK` and the name describe, and nothing else.
@@ -91,23 +84,30 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
     use comrak::arena_tree::NodeEdge::{End, Start};
     let mut seen = Visible::default();
     let mut open = Open::default();
-    // The nodes that contain the current one, numbered in document order.
-    let mut path: Vec<usize> = Vec::new();
+    // The nodes that contain the current one: each with its number in document
+    // order, and with the position of its text.
+    let mut path: Vec<(usize, usize)> = Vec::new();
     let mut ticks = Backticks::default();
     for (number, edge) in root.traverse().enumerate() {
         let node = match edge {
             Start(node) if node.same_node(footer) => break,
             Start(node) => node,
             End(node) => {
-                path.pop();
-                if node.data().value.block() {
-                    seen.push("\n");
+                let (_, start) = path.pop()?;
+                match &node.data().value {
+                    NodeValue::Table(_) => seen.table(start)?,
+                    NodeValue::Link(link) => {
+                        seen.refer(&link.url)?;
+                    }
+                    NodeValue::Image(_) => seen.sure(),
+                    value if value.block() => seen.push("\n")?,
+                    _ => {}
                 }
                 continue;
             }
         };
-        let parent = path.last().copied().unwrap_or_default();
-        path.push(number);
+        let parent = path.last().map_or(0, |(parent, _)| *parent);
+        path.push((number, seen.position()));
         if path.len() > DEEPEST {
             return None;
         }
@@ -116,23 +116,37 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             ticks = Backticks::default();
         }
         match &data.value {
+            NodeValue::SoftBreak | NodeValue::HtmlBlock(_) | NodeValue::HtmlInline(_) => {}
+            NodeValue::Text(text) if blank(text) => {}
+            _ => open.content()?,
+        }
+        match &data.value {
             NodeValue::Text(text) => {
                 ticks.stray |= text.contains('`');
-                if node
-                    .ancestors()
-                    .any(|a| matches!(a.data().value, NodeValue::Image(_)))
-                {
-                    seen.with_alt.push_str(text);
-                } else {
-                    seen.push(text);
-                }
+                seen.push(text)?;
             }
             NodeValue::Code(code) => {
                 ticks.hides_tag |= code.literal.contains('<');
-                seen.push(&code.literal);
+                seen.push(&code.literal)?;
             }
-            NodeValue::CodeBlock(code) => seen.push(&code.literal),
-            NodeValue::SoftBreak | NodeValue::LineBreak => seen.push("\n"),
+            NodeValue::CodeBlock(code) => {
+                let language = code.info.split_whitespace().next().unwrap_or_default();
+                if DRAWN.iter().any(|d| language.eq_ignore_ascii_case(d)) {
+                    seen.push_unsure(&code.literal)?;
+                } else {
+                    seen.push(&code.literal)?;
+                }
+            }
+            NodeValue::Link(link) => {
+                aside(&link.title)?;
+                seen.refer(&link.url)?;
+            }
+            NodeValue::Image(image) => {
+                aside(&image.title)?;
+                seen.refer(&image.url)?;
+                seen.unsure();
+            }
+            NodeValue::SoftBreak | NodeValue::LineBreak => seen.push("\n")?,
             NodeValue::HtmlBlock(html) => open.read(&html.literal, parent, &mut seen)?,
             NodeValue::HtmlInline(html) => open.read(html, parent, &mut seen)?,
             NodeValue::Document
@@ -148,9 +162,7 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             | NodeValue::TableCell
             | NodeValue::Emph(_)
             | NodeValue::Strong(_)
-            | NodeValue::Strikethrough(_)
-            | NodeValue::Link(_)
-            | NodeValue::Image(_) => {}
+            | NodeValue::Strikethrough(_) => {}
             // GitHub displays footnotes after the last paragraph.
             _ => return None,
         }

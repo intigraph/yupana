@@ -180,10 +180,12 @@ impl Policies {
     }
 }
 
+mod claim;
 mod dispatcher;
 mod html;
 mod lookalike;
 mod rendered;
+mod visible;
 pub(crate) use dispatcher::run;
 
 #[cfg(all(test, feature = "quipu"))]

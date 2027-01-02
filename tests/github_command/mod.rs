@@ -74,3 +74,26 @@ pub fn assert_rendered(home: &Path, input: &str, expected: &str) {
     let reply = json!({"body": expected});
     assert_eq!(out.stdout, serde_json::to_vec(&reply).unwrap(), "{input:?}");
 }
+
+#[allow(dead_code)] // Not every test file uses it.
+pub fn with_body(body: &str) -> String {
+    let mut req = request();
+    req["body"] = json!(body);
+    req.to_string()
+}
+
+/// Each body alone, and with the footer already in place as on a retry.
+#[allow(dead_code)]
+pub fn all_refused<S: AsRef<str>>(home: &Path, bodies: &[S]) {
+    let mut permitted = Vec::new();
+    for body in bodies.iter().map(AsRef::as_ref) {
+        for body in [body.to_owned(), format!("{body}\n\n{FOOTER}")] {
+            if invoke(home, &with_body(&body)).status.success() {
+                permitted.push(body);
+            } else {
+                refused(home, &with_body(&body));
+            }
+        }
+    }
+    assert!(permitted.is_empty(), "permitted: {permitted:#?}");
+}

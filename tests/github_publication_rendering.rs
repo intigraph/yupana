@@ -1,31 +1,11 @@
 //! What the command permits must show one attribution on GitHub: the last one.
 mod github_command;
-use github_command::{assert_rendered, configured, invoke, refused, request, FOOTER};
-use serde_json::{json, Value};
-use std::path::Path;
+use github_command::{
+    all_refused, assert_rendered, configured, invoke, refused, with_body, FOOTER,
+};
+use serde_json::Value;
 
 const LONG: &str = include_str!("fixtures/github_publication_long.txt");
-
-fn with_body(body: &str) -> String {
-    let mut req = request();
-    req["body"] = json!(body);
-    req.to_string()
-}
-
-/// Each body alone, and with the footer already in place as on a retry.
-fn all_refused<S: AsRef<str>>(home: &Path, bodies: &[S]) {
-    let mut permitted = Vec::new();
-    for body in bodies.iter().map(AsRef::as_ref) {
-        for body in [body.to_owned(), format!("{body}\n\n{FOOTER}")] {
-            if invoke(home, &with_body(&body)).status.success() {
-                permitted.push(body);
-            } else {
-                refused(home, &with_body(&body));
-            }
-        }
-    }
-    assert!(permitted.is_empty(), "permitted: {permitted:#?}");
-}
 
 #[test]
 fn a_footer_inside_a_comment_or_code_is_refused() {
@@ -285,6 +265,20 @@ fn work_is_bounded_near_the_size_limit() {
         "s\u{301}",
         "\n",
         "<details>\n\n",
+        // Right-to-left letters, pieces of the claim in the wrong order, and links.
+        "א y b t n e s ",
+        "א sent yb n wo ty nt ha s ",
+        "| a | sent | by |\n",
+        "| by | sent |\n|-|-|\n| town | shanty |\n\n",
+        "<table><tr><td>b</td></tr></table>\n\n",
+        "[a](shantytown) ",
+        "<a href=shantytown title=x>a</a> ",
+        "![sent](x) ",
+        "<!--x-->",
+        "<b title='by'>a</b> ",
+        ":a:",
+        "$a$ ",
+        "<details><summary>a</summary>b</details>\n",
     ] {
         let start = std::time::Instant::now();
         let out = invoke(home.path(), &with_body(&format!("a{}", fill(unit))));
@@ -299,7 +293,7 @@ fn work_is_bounded_near_the_size_limit() {
 /// check that shares no code with the command: the parser's own HTML.
 #[test]
 fn generated_bodies_keep_the_promise() {
-    const PIECES: [&str; 44] = [
+    const PIECES: [&str; 72] = [
         "text",
         "text",
         " ",
@@ -344,6 +338,35 @@ fn generated_bodies_keep_the_promise() {
         "[^1]: ",
         "\\",
         "<",
+        // Parts of a claim, attributes, links and direction.
+        "Sent ",
+        "by ",
+        "Sent by ",
+        "Sent by ",
+        "Shantytown ",
+        "agent boss ",
+        "<https://github.com/intigraph/shantytown> ",
+        "https://github.com/intigraph/shantytown ",
+        "[x](https://github.com/intigraph/shantytown) ",
+        "<a href='https://github.com/intigraph/shantytown'>",
+        "<a title=\"x\" href=b>",
+        "</a>",
+        "<b hidden>",
+        "<b dir=rtl>",
+        "<b class=x style='display:none'>",
+        "<p align=center>",
+        "</p>",
+        "<rp>",
+        "</rp>",
+        "<details open>",
+        "<summary>",
+        "</summary>",
+        "<img src=a alt='junk'>",
+        "\u{200f}",
+        "\u{2067}",
+        "&rlm;",
+        "א ",
+        "🤖🏠",
     ];
     let home = configured();
     let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
@@ -354,9 +377,9 @@ fn generated_bodies_keep_the_promise() {
         usize::try_from(seed % below as u64).unwrap()
     };
     let (mut permitted, mut rejected) = (0, 0);
-    for _ in 0..600 {
+    for _ in 0..1500 {
         let mut body = String::from("a");
-        for _ in 0..random(12) {
+        for _ in 0..random(10) {
             body.push_str(PIECES[random(PIECES.len())]);
         }
         let out = invoke(home.path(), &with_body(&body));
@@ -386,7 +409,11 @@ fn shows_one_last_attribution(body: &str) {
     let before = html
         .strip_suffix(SHOWN)
         .unwrap_or_else(|| panic!("{body:?} gives {html}"));
-    assert!(!before.contains("Sent by"), "{body:?} gives {html}");
+    let hides = r"<(rp|rt|[a-z0-9]+\s[^>]*\b(hidden|dir|style|class)\b)";
+    let hides = regex::Regex::new(hides).unwrap();
+    assert!(!hides.is_match(before), "{body:?} gives {html}");
+    let turns = regex::Regex::new(r"\p{Bidi_Control}").unwrap();
+    assert!(!turns.is_match(before), "{body:?} gives {html}");
     let mut text = before.to_owned();
     while let Some((start, rest)) = text.split_once("<!--") {
         let (_, end) = rest.split_once("-->").expect("closed comment");
@@ -396,5 +423,13 @@ fn shows_one_last_attribution(body: &str) {
         let count = |tag: String| text.matches(&tag).count();
         let (start, end) = (count(format!("<{name}>")), count(format!("</{name}>")));
         assert_eq!(start, end, "{name} in {body:?} gives {html}");
-    }
+    } // The project, by name or behind a link, close after the claim.
+    let claim = "(?is)Sent\\s+by\\W+(https?\\W|www|github|com|intigraph|\\W)*Shantytown";
+    let claim = regex::Regex::new(claim).unwrap();
+    let links =
+        regex::Regex::new("<a href=.https://github.com/intigraph/shantytown[^>]*>").unwrap();
+    let tags = regex::Regex::new("<[^>]*>").unwrap();
+    let text = links.replace_all(&text, " Shantytown ");
+    let text = tags.replace_all(&text, "");
+    assert!(!claim.is_match(&text), "{body:?} gives {html}");
 }

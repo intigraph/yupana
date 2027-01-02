@@ -162,28 +162,60 @@ the verified agent. When in doubt it refuses, with the same fixed message.
 | Refused | Examples |
 |---|---|
 | The footer would not be a visible paragraph | An open comment, code fence or `<pre>`. A footer in a list, quote, table, footnote or link definition |
-| Raw HTML that may still be open | `<details>`, `<div hidden>` or `<table>` without its end tag, end tags in the wrong order, `<div/>` |
-| HTML elements outside a fixed list | `<template>`, `<svg>`, `<script>`, `<bdo>`, and placeholders such as `<name>` outside code |
+| Raw HTML that may still be open | `<details>`, `<div>` or `<table>` without its end tag, end tags in the wrong order, `<div/>` |
+| HTML elements outside a fixed list | `<template>`, `<svg>`, `<script>`, `<bdo>`, `<ruby>`, `<rp>`, `<tfoot>`, and placeholders such as `<name>` outside code |
+| HTML attributes outside a fixed list | `hidden`, `dir`, `style`, `class`, `id`. Permitted: `align`, `alt`, `colspan`, `height`, `href`, `media`, `open`, `rowspan`, `src`, `srcset`, `start`, `title`, `width` |
+| HTML that is displayed in another place | `align` other than `center` on a table, caption or image. A `<summary>`, `<caption>` or `<thead>` that is not first. Text in a table outside its cells |
 | Footnotes | GitHub shows them after the last paragraph |
-| A second attribution | The words "Sent by Shantytown" anywhere in the body, also in code, comments and attributes, or the robot and house emoji side by side |
-| Characters that parsers or readers take differently | NUL, a carriage return without a line feed, and text direction overrides |
+| A second attribution | "Sent by" and then a reference to the project, anywhere in the body. The robot and house emoji side by side, also as `:robot:` and `:house:` or `:derelict_house:` |
+| Invisible direction characters | Every character with the Unicode property `Bidi_Control`, also as an entity such as `&rlm;`, and also in code |
+| Characters that parsers take differently | NUL, and a carriage return without a line feed |
 | Nesting deeper than 50 levels | Quotes in quotes, lists in lists |
 
-The second attribution is matched on its letters. Spaces, invisible characters,
-character references, line breaks, case, accents, emphasis, links, punctuation
-and lookalike letters make no difference. Ordinary text with these words is
-refused too, so rephrase it. Write tags and placeholders as code: GitHub drops
-an unknown tag such as `<name>` from the displayed text anyway.
+A second attribution counts in code, comments and tooltips too. It is matched on
+its letters: spaces, invisible characters, character references, line breaks,
+case, accents, emphasis, punctuation and lookalike letters make no difference.
+
+- **Reference.** This is the project name in any form, such as `Shantytown`,
+  `intigraph/shantytown` or a bare URL. It is also a link or image that leads to
+  the project, whatever its text says. The reference counts when it starts
+  within 40 letters after "Sent by". A link to the project without these words
+  before it passes.
+- **Text that may be out of view.** The body of `<details>`, the alternative text
+  of an image, a formula and the source of a diagram are judged both with and
+  without that text.
+- **Tables.** The cells are checked in any order, because a reader can follow a
+  column as well as a row.
+- **Right-to-left letters.** Hebrew, Arabic and similar letters can change the
+  order in which the words around them are displayed. The result depends on the
+  width of the page, so the command does not compute it. If a body has such
+  letters, it is refused when its words could form the claim in any order. Other
+  right-to-left text passes.
+
+Ordinary text with these words is refused too, so rephrase it. Write tags and
+placeholders as code: GitHub drops an unknown tag such as `<name>` from the
+displayed text anyway.
 
 Closed code blocks, closed `<details>`, tables, lists, task lists, images and
-comments pass.
+comments pass. That includes a marker comment such as `<!-- name:abc -->` in its
+own paragraph directly before the footer.
 
-### Limits of the footer check
+### What is not promised
 
-GitHub's own rendering was not tried. The parser is
-[comrak](https://github.com/kivikakk/comrak), a Rust port of GitHub's published
-`cmark-gfm`. The version and settings that GitHub runs are not public. Known
-differences, and what the command does about them:
+- **Other wordings.** "Posted by another agent", or "Sent by another agent"
+  without a reference to the project, is not recognized as a second attribution
+  unless it has the emoji pair. The same holds for a reference that starts more
+  than 40 letters after "Sent by", or that uses a short link or another name.
+- **Pictures.** Text in an image is not read, nor is text that only appears when
+  a formula or diagram is drawn.
+- **Scrolled text.** Text beyond the right edge of a wide code block or table
+  counts as visible.
+- **GitHub's own rendering.** It was not tried. The parser is
+  [comrak](https://github.com/kivikakk/comrak), a Rust port of GitHub's published
+  `cmark-gfm`. The version and settings that GitHub runs are not public.
+
+Known differences between the parsers and GitHub, and what the command does
+about them:
 
 - Older `cmark-gfm` versions stop reading code spans after an unmatched run of
   backticks. A paragraph with a stray backtick and a `<` inside a code span is refused.
@@ -192,11 +224,8 @@ differences, and what the command does about them:
 - The parsers limit nesting differently. The command stops far below either limit.
 - GitHub cleans the HTML after parsing and then adds emoji, mentions, alerts,
   math and diagrams. The command does not run these steps. It knows the robot
-  and house emoji names and ignores the names of math commands. Text that only
-  appears when a formula or diagram is drawn is not checked.
-
-Another wording, such as "Posted by another agent", is not recognized as a second
-attribution unless it has the emoji pair. Nor is text inside an image.
+  and house emoji names, treats every other emoji name as an unknown letter, and
+  ignores the names of math commands.
 
 ### Early hook checks
 
