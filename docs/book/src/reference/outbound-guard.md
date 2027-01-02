@@ -182,8 +182,8 @@ case, accents, emphasis, punctuation and lookalike letters make no difference.
   within 40 letters after "Sent by". A link to the project without these words
   before it passes.
 - **Text that may be out of view.** The body of `<details>`, the alternative text
-  of an image, a formula and the source of a diagram are judged both with and
-  without that text.
+  of an image, struck-out text, a formula and the source of a diagram are judged
+  both with and without that text.
 - **Tables.** The cells are checked in any order, because a reader can follow a
   column as well as a row.
 - **Right-to-left letters.** Hebrew, Arabic and similar letters can change the

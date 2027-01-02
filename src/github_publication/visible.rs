@@ -17,7 +17,7 @@ impl Visible {
     }
 
     /// From here to the matching `sure`, the text is in view in some cases only:
-    /// in an open `<details>`, or in place of a missing image.
+    /// in an open `<details>`, or in place of a missing image. Or it is struck out.
     pub(super) fn unsure(&mut self) {
         self.0.push(UNSURE);
     }

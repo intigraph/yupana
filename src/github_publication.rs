@@ -182,6 +182,7 @@ impl Policies {
 
 mod claim;
 mod dispatcher;
+mod entity;
 mod html;
 mod lookalike;
 mod rendered;

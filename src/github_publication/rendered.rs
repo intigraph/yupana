@@ -99,7 +99,7 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
                     NodeValue::Link(link) => {
                         seen.refer(&link.url)?;
                     }
-                    NodeValue::Image(_) => seen.sure(),
+                    NodeValue::Image(_) | NodeValue::Strikethrough(_) => seen.sure(),
                     value if value.block() => seen.push("\n")?,
                     _ => {}
                 }
@@ -146,6 +146,7 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
                 seen.refer(&image.url)?;
                 seen.unsure();
             }
+            NodeValue::Strikethrough(_) => seen.unsure(),
             NodeValue::SoftBreak | NodeValue::LineBreak => seen.push("\n")?,
             NodeValue::HtmlBlock(html) => open.read(&html.literal, parent, &mut seen)?,
             NodeValue::HtmlInline(html) => open.read(html, parent, &mut seen)?,
@@ -161,8 +162,7 @@ fn visible<'a>(root: Node<'a>, footer: Node<'a>) -> Option<Visible> {
             | NodeValue::TableRow(_)
             | NodeValue::TableCell
             | NodeValue::Emph(_)
-            | NodeValue::Strong(_)
-            | NodeValue::Strikethrough(_) => {}
+            | NodeValue::Strong(_) => {}
             // GitHub displays footnotes after the last paragraph.
             _ => return None,
         }

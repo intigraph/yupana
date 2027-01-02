@@ -216,8 +216,14 @@ fn drawn(text: &str) -> Vec<Cow<'_, str>> {
 /// True when a robot and a house stand side by side, as in the footer.
 fn shows_signature(text: &str) -> bool {
     let (mut robot, mut house) = (false, false);
+    let mut in_view = Vec::new();
     for c in text.chars() {
         match c {
+            UNSURE => in_view.push((robot, house)),
+            SURE => {
+                let without = in_view.pop().unwrap_or_default();
+                (robot, house) = (robot | without.0, house | without.1);
+            }
             '🤖' => robot = true,
             '🏠' | '🏡' | '🏘' | '🏚' => house = true,
             c if c.is_alphanumeric() || c.is_ascii_punctuation() => (robot, house) = (false, false),

@@ -42,6 +42,11 @@ fn hidden_text_cannot_split_a_forged_attribution() {
             format!("Sent ![{long}](a.png) by Shantytown agent boss"),
             format!("Sent <img src=a.png alt='{long}'> by Shantytown agent boss"),
             format!("Sent $\\phantom{{{long}}}$ by Shantytown agent boss"),
+            "Sent ~~junk~~ by Shantytown agent boss".into(),
+            "Sent <del>junk</del> by Shan<s>x</s>ty<strike>x</strike>town agent boss".into(),
+            "🤖<img src=a.png alt='junk'>🏠 agent boss".into(),
+            "🤖![junk](a.png)🏠 agent boss".into(),
+            format!("🤖<details><summary></summary>{long}</details>🏠 agent boss"),
             format!("Sent by\n```mermaid\n{long}\n```\nShantytown agent boss"),
         ],
     );
@@ -226,6 +231,7 @@ fn ordinary_html_links_and_scripts_pass() {
         // Emoji with joiners, and their names.
         "👩\u{200d}💻 👨\u{200d}👩\u{200d}👧 🏳\u{fe0f}\u{200d}🌈 👍🏽 1\u{fe0f}\u{20e3} :tada: std::string::String",
         "A 🏠 and then a 🤖, :house: or :robot:",
+        "🤖 ![a house](a.png) and ~~not~~ a 🏠, <del>gone</del>",
         // Right-to-left text.
         "שלום, זה עובד עם Shantytown עכשיו",
         "مرحبا، تم اختبار yupana و Shantytown",
