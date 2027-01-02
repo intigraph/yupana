@@ -15,7 +15,7 @@ pub(super) fn deliberate_use_name(cmd: &Commands) -> Option<&'static str> {
         | Commands::Hooks { .. }
         | Commands::Completions { .. }
         | Commands::AuditRule => return None,
-        Commands::MetricsCheck(_) => return None,
+        Commands::GithubPublication | Commands::MetricsCheck(_) => return None,
         #[cfg(feature = "quipu")]
         Commands::RecordAction(_) => return None,
         // A readiness checker runs it from cron; counting that as agent use
@@ -113,7 +113,7 @@ pub(super) fn quipu_caller_kind(cmd: &Commands) -> Option<&'static str> {
         | Commands::Hooks { .. }
         | Commands::Daemon { .. }
         | Commands::AuditRule => return None,
-        Commands::MetricsCheck(_) => return None,
+        Commands::GithubPublication | Commands::MetricsCheck(_) => return None,
         // The resident MCP server is not a one-shot verb: long-lived, answering
         // tool calls, a different load shape and a different owner. Folding it
         // under `cli:` would repeat this bead's own mistake one level down.

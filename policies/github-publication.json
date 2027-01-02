@@ -1,0 +1,19 @@
+{
+  "boundary": "action",
+  "constraintClass": "hard",
+  "effect": "deny",
+  "verificationPoint": "PAG",
+  "requiresTool": ["shantytown", "yupana"],
+  "rules": [
+    {
+      "id": "https://w3id.org/intigraph/yupana/id/policy/github-attribution",
+      "targets": "aegis:ShantytownGitHubAttribution",
+      "claim": "Require bound agent attribution for trusted operator-configured owners only."
+    },
+    {
+      "id": "https://w3id.org/intigraph/yupana/id/policy/github-consent",
+      "targets": "aegis:ShantytownGitHubConsent",
+      "claim": "Require per-send operator consent without attribution for external or unknown ownership."
+    }
+  ]
+}

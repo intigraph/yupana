@@ -286,6 +286,37 @@ def verify_public_names(export):
     return len(subjects)
 
 
+GITHUB_DEFAULT = "https://w3id.org/intigraph/yupana/id/policy/github-"
+
+
+def github_defaults():
+    """Portable action policies. Only the paired dispatcher supplies local authority."""
+    namespace = "http://aegis.gastown.local/ontology/"
+    path = Path(__file__).resolve().parents[1] / "policies/github-publication.json"
+    pair = json.loads(path.read_text())
+    rules = pair.pop("rules")
+    lines = []
+    for rule in rules:
+        subject = f"<{rule.pop('id')}>"
+        lines.append(f"{subject} <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <{namespace}Policy> .")
+        for key, values in (pair | rule).items():
+            for value in values if isinstance(values, list) else [values]:
+                lines.append(f"{subject} <{namespace}{key}> {json.dumps(value)} .")
+    return "\n".join(lines) + "\n"
+
+
+def package_knowledge(source, rendered):
+    return "\n".join((rendered, alignment_carrier(source), github_defaults()))
+
+
+def verify_github_defaults(export):
+    """Refuse incomplete pairs and any extra values attached to these policies."""
+    with Path(export).open() as triples:
+        actual = {line.strip() for line in triples if line.startswith("<" + GITHUB_DEFAULT)}
+    if actual != set(github_defaults().splitlines()):
+        raise ValueError("unexpected GitHub publication defaults in repository share")
+
+
 def build(revision, source, tooling, binary, bobbin, output):
     repository = repository_identity()
     source, tooling, output = map(Path, (source, tooling, output))
@@ -390,9 +421,8 @@ batch_size = 64
     spec.loader.exec_module(generator)
     records = json.loads(registry_path.read_text())["records"]
     labels = indexed_labels(binary, database, sorted({record["subject"] for record in records}))
-    knowledge.write_text(
-        generator.render(source, revision, lambda subject: labels.get(subject)) + "\n" + alignment_carrier(source)
-    )
+    rendered = generator.render(source, revision, labels.get)
+    knowledge.write_text(package_knowledge(source, rendered))
     run([binary, "validate", "--shapes", constraints, "--data", knowledge])
     run([binary, "shapes", "load", "repository-knowledge", constraints, "--db", database])
     run([binary, "knot", knowledge, "--db", database])
@@ -404,6 +434,7 @@ batch_size = 64
         raise ValueError("repository share omitted receiver shapes")
     provider_contract.verify_manifest(stage, expected_provider)
     verify_public_names(stage / "export.nt")
+    verify_github_defaults(stage / "export.nt")
     receiver = private / "receiver.db"
     run([binary, "shapes", "load", "repository-share", stage / "shapes.ttl", "--db", receiver])
     imported = json.loads(run([binary, "import", stage, "--db", receiver]))

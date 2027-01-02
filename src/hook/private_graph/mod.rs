@@ -118,7 +118,7 @@ fn check_mcp(payload: &str) -> Outcome {
 pub(crate) fn run() {
     crate::metrics::emit("pre_mcp_invoked", &[]);
     let payload = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
-    match check_mcp(&payload) {
+    match super::pre_bash::combine_advisories(check_mcp(&payload), super::github::mcp(&payload)) {
         Outcome::Allow => {}
         Outcome::Notify(message) => println!("{}", super::system_message(&message)),
         Outcome::Deny(reason) => println!("{}", super::deny_envelope(&reason)),

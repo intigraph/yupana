@@ -5,6 +5,8 @@
 """
 
 import importlib.util
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -45,6 +47,109 @@ def published(triples):
         obj = o if p == RDF.type or not isinstance(o, URIRef) else public(o)
         out.add((new, p, obj))
     return out
+
+
+class GitHubDefaults(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "share_builder", Path(__file__).with_name("build-repository-share.py"))
+        cls.builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.builder)
+
+    def test_only_portable_pair_survives(self):
+        expected = Graph().parse(data=self.builder.github_defaults(), format="nt")
+        source = Dataset()
+        root = source.default_graph
+        root += expected
+        subjects = set(expected.subjects(RDF.type, A.Policy))
+        self.assertEqual(len(subjects), 2)
+        for subject in subjects:
+            root.add((subject, A.protectedDestination, Literal("fixture-owner")))
+            root.add((subject, A.approval, Literal("fixture-token")))
+            source.graph(URIRef("urn:quipu:private-release-policy")).add(
+                (subject, A.claim, Literal("private setting")))
+        root.add((URIRef("urn:other"), RDF.type, A.Policy))
+        root.add((URIRef("urn:other"), A.targets, Literal("aegis:ShantytownGitHubConsent")))
+        result = source.query(QUERY).graph
+        self.assertEqual(set(result), set(expected))
+        self.assertEqual(set(result.objects(None, A.targets)), {
+            Literal("aegis:ShantytownGitHubAttribution"), Literal("aegis:ShantytownGitHubConsent")})
+        for subject in subjects:
+            self.assertEqual(set(result.objects(subject, A.requiresTool)),
+                             {Literal("yupana"), Literal("shantytown")})
+            for key, value in ((A.boundary, "action"), (A.constraintClass, "hard"),
+                               (A.effect, "deny"), (A.verificationPoint, "PAG")):
+                self.assertEqual(result.value(subject, key, any=False), Literal(value))
+        with tempfile.TemporaryDirectory() as work:
+            export = Path(work) / "export.nt"
+            result.serialize(destination=export, format="nt")
+            self.builder.verify_github_defaults(export)
+            attribution = URIRef(self.builder.GITHUB_DEFAULT + "attribution")
+            for changed in (
+                result - Graph().add((attribution, RDF.type, A.Policy)),
+                result + Graph().add((attribution, A.claim, Literal("local setting"))),
+            ):
+                changed.serialize(destination=export, format="nt")
+                with self.assertRaisesRegex(ValueError, "GitHub publication defaults"):
+                    self.builder.verify_github_defaults(export)
+
+    @unittest.skipUnless(os.environ.get("QUIPU_TEST_BIN"), "native share control requires explicit test artifact")
+    def test_offline_share_round_trip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / ".bobbin").mkdir()
+            (work / ".bobbin/config.toml").write_text(f'[quipu]\nbase_ns = "{A}"\n')
+            binary = os.environ["QUIPU_TEST_BIN"]
+            source = Path(__file__).resolve().parents[1]
+            pointer = f'<{DOC}README.md> <{A}filePath> "README.md" .'
+            (work / "knowledge.ttl").write_text(self.builder.package_knowledge(source, pointer))
+
+            def run(*args, db="producer.db"):
+                return self.builder.command([binary, *args, "--db", work / db], cwd=work)
+
+            knowledge = source / "docs/knowledge"
+            # Model the external receiver vocabulary in the isolated fixture.
+            (work / "receiver.ttl").write_text(f"""@prefix a: <{A}> .
+                @prefix sh: <http://www.w3.org/ns/shacl#> .
+                a:FixturePolicy a sh:NodeShape ; sh:targetClass a:Policy ;
+                    sh:property [ sh:path a:targets ; sh:minCount 1 ; sh:maxCount 1 ] ;
+                    sh:property [ sh:path a:protectedDestination ; sh:maxCount 0 ] .
+                a:FixtureIdea a sh:NodeShape ; sh:targetClass a:Concept .
+                a:FixtureDecision a sh:NodeShape ; sh:targetClass a:DecisionRecord .""")
+            run("shapes", "load", "receiver", "receiver.ttl")
+            run("shapes", "load", "repository-knowledge", knowledge / "repository-knowledge.shapes.ttl")
+            self.builder.register_queries(binary, work / "producer.db",
+                                          json.loads((knowledge / "stored-queries.json").read_text()))
+            (work / "scrub.ttl").write_text(f"""@prefix a: <{A}> .
+                <urn:fixture:scrub> a a:InternalIdentifierPattern ;
+                    <http://www.w3.org/2000/01/rdf-schema#label> "Private test identities" ;
+                    a:regex "fixture-(owner|token)" ; a:enforcementTier "block" .
+                <{self.builder.GITHUB_DEFAULT}attribution> a:protectedDestination "fixture-owner" .
+                <{self.builder.GITHUB_DEFAULT}consent> a:approval "fixture-token" .""")
+            run("knot", "scrub.ttl", "--graph", "urn:quipu:private-release-policy")
+            run("validate", "--shapes", knowledge / "repository-knowledge.shapes.ttl", "--data", "knowledge.ttl")
+            run("knot", "knowledge.ttl")
+            run("share", "--construct", QUERY, "--turtle", "--output", "share")
+            export = work / "share/export.nt"
+            self.builder.verify_github_defaults(export)
+            self.assertIn(f'<{W3ID}yupana/id/doc/README.md> <{A}filePath> "README.md"', export.read_text())
+            run("shapes", "load", "repository-share", "share/shapes.ttl", db="receiver.db")
+            imported = json.loads(run("import", "share", db="receiver.db"))
+            self.assertEqual(imported["outcome"], "staged", imported)
+            self.assertEqual(imported["triples"]["quarantined"], 0)
+            self.assertTrue(imported["promotion"]["eligible"])
+            run("import", "promote", imported["share_id"], db="receiver.db")
+            rows = run("query", f"""PREFIX a: <{A}>
+                SELECT ?target WHERE {{
+                  ?policy a a:Policy ; a:targets ?target ; a:boundary "action" ;
+                    a:requiresTool "yupana", "shantytown" ; a:constraintClass "hard" ;
+                    a:effect "deny" ; a:verificationPoint "PAG" .
+                  FILTER NOT EXISTS {{ ?policy a:protectedDestination ?owner }}
+                }}""", db="receiver.db")
+            self.assertIn("ShantytownGitHubAttribution", rows)
+            self.assertIn("ShantytownGitHubConsent", rows)
+            self.assertRegex(rows, r"2 results\s*$")
 
 
 class RepositoryQuery(unittest.TestCase):

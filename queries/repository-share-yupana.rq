@@ -69,6 +69,19 @@ WHERE {
       GRAPH <urn:quipu:private-release-policy> { ?s ?privatePredicate ?privateValue }
     }
   }
+  UNION
+  {
+    # Only the paired defaults. Local destinations and consent evidence stay private.
+    VALUES ?s {
+      <https://w3id.org/intigraph/yupana/id/policy/github-attribution>
+      <https://w3id.org/intigraph/yupana/id/policy/github-consent>
+    }
+    ?s a aegis:Policy ; ?p ?o .
+    VALUES ?p {
+      rdf:type aegis:targets aegis:boundary aegis:constraintClass aegis:effect
+      aegis:verificationPoint aegis:requiresTool aegis:claim
+    }
+  }
   # Versioned crew memory is internal source, including references attached to
   # otherwise public context nodes. Internal backups use a separate explicit scope.
   FILTER(!STRSTARTS(STR(?s), "urn:quipu:memory:"))

@@ -37,6 +37,8 @@ pub struct PolicyConfig {
     /// Private graph write override.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub private_graph_mode: Option<Mode>,
+    /// Only set in a managed Shantytown agent hook deployment.
+    pub shantytown_github: bool,
     /// Wall-clock budget for the whole guard, in milliseconds (FR-31). On
     /// expiry the guard abandons its analysis and allows the edit.
     pub deadline_ms: u64,
@@ -83,6 +85,7 @@ impl Default for PolicyConfig {
             mode: Mode::Off,
             poll_mode: None,
             private_graph_mode: None,
+            shantytown_github: false,
             deadline_ms: 100,
             notify_on_fail_open: true,
             max_hops: DEFAULT_MAX_HOPS,
