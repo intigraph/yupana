@@ -3634,6 +3634,156 @@ No real account, message, private policy or credential is used.</p>
 with zero dispatches, an approved fixture pass, configuration/issuer custody,
 all covered execution paths and a rollback to a documented safe manual path.
 Source tests and a valid signature alone are not installed acceptance.</p>
+<h2 id="shantytown-github-publication"><a class="header" href="#shantytown-github-publication">Shantytown GitHub publication</a></h2>
+<p>A protected Shantytown controller invokes <code>yupana github-publication</code> directly
+for each agent-authored PR or issue description, comment, review or reply,
+including edits and queued retries. Leave human text alone. The command makes
+no network requests. Other commands and existing approval guards still apply.</p>
+<p>The binary embeds the same owner-neutral default pair as the repository
+pendant. Set exact owner names in the controller user's
+<code>$HOME/.config/bobbin/config.toml</code> under a trusted absolute home directory.</p>
+<pre><code class="language-toml">[yupana.github_publication]
+owners = ["example-org", "example-lab"]
+</code></pre>
+<p>Use a regular file without symlinks. On Unix the file and directories through
+the home directory must belong to the home owner and disallow group and other
+writes. Checkout settings and CLI overrides cannot grant authority. Matching
+ignores ASCII case and covers every repository for each owner. Outside that
+set, including absent or invalid settings, refer each send to the operator.
+There is no one-use consent consumer, so these attempts always fail.</p>
+<p>Pass one JSON object of at most 1 MiB on stdin and close the stream.</p>
+<pre><code class="language-json">{"repository_id":123,"repository":"example-org/project","operation":"comment","target":"issue:42","agent":"job-7","body":"Thanks."}
+</code></pre>
+<p>The controller must verify the positive repository ID, canonical GitHub
+destination, operation and target, bind the original agent from its session
+or job record, and protect HOME and the executable. Never forward untrusted
+requests directly. The command cannot authenticate its caller. Send only the
+returned JSON object's <code>body</code> on exit zero for that exact request. Any error,
+or missing or malformed output, blocks the send.</p>
+<p>The six fields above are the entire protocol. For queued sends the controller
+must independently match the original author to the bound job before calling
+Yupana. Refuse missing or conflicting evidence. The delivery process, account,
+message and caller-supplied flags cannot identify the author. Send each inline
+comment separately. Keep bodies out of logs, shell commands and arguments.
+The final paragraph for a verified author named <code>job-7</code> is exactly</p>
+<pre><code class="language-text">-- 🤖🏠 Sent by [Shantytown](https://github.com/intigraph/shantytown) agent `job-7`
+</code></pre>
+<p>The command never repairs the agent's text. It returns the text unchanged, apart
+from line breaks at the very end, and adds the footer if it is not there yet.
+Running it again on its own output gives the same bytes.</p>
+<h3 id="what-the-footer-check-refuses"><a class="header" href="#what-the-footer-check-refuses">What the footer check refuses</a></h3>
+<p>The command parses the final body as GitHub Flavored Markdown and refuses it
+unless the last top-level block is a paragraph that is exactly the footer of
+the verified agent. When in doubt it refuses, with the same fixed message.</p>
+<div class="table-wrapper"><table><thead><tr><th>Refused</th><th>Examples</th></tr></thead><tbody>
+<tr><td>The footer would not be a visible paragraph</td><td>An open comment, code fence or <code>&lt;pre&gt;</code>. A footer in a list, quote, table, footnote or link definition</td></tr>
+<tr><td>Raw HTML that may still be open</td><td><code>&lt;details&gt;</code>, <code>&lt;div&gt;</code> or <code>&lt;table&gt;</code> without its end tag, end tags in the wrong order, <code>&lt;div/&gt;</code></td></tr>
+<tr><td>HTML elements outside a fixed list</td><td><code>&lt;template&gt;</code>, <code>&lt;svg&gt;</code>, <code>&lt;script&gt;</code>, <code>&lt;bdo&gt;</code>, <code>&lt;ruby&gt;</code>, <code>&lt;rp&gt;</code>, <code>&lt;tfoot&gt;</code>, and placeholders such as <code>&lt;name&gt;</code> outside code</td></tr>
+<tr><td>HTML attributes outside a fixed list</td><td><code>hidden</code>, <code>dir</code>, <code>style</code>, <code>class</code>, <code>id</code>. Permitted: <code>align</code>, <code>alt</code>, <code>colspan</code>, <code>height</code>, <code>href</code>, <code>media</code>, <code>open</code>, <code>rowspan</code>, <code>src</code>, <code>srcset</code>, <code>start</code>, <code>title</code>, <code>width</code></td></tr>
+<tr><td>HTML that is displayed in another place</td><td><code>align</code> other than <code>center</code> on a table, caption or image. A <code>&lt;summary&gt;</code>, <code>&lt;caption&gt;</code> or <code>&lt;thead&gt;</code> that is not first. Text in a table outside its cells</td></tr>
+<tr><td>Footnotes</td><td>GitHub shows them after the last paragraph</td></tr>
+<tr><td>A second attribution</td><td>"Sent by" and then a reference to the project, anywhere in the body. The robot and house emoji side by side, also as <code>:robot:</code> and <code>:house:</code> or <code>:derelict_house:</code></td></tr>
+<tr><td>Invisible direction characters</td><td>Every character with the Unicode property <code>Bidi_Control</code>, also as an entity such as <code>&amp;rlm;</code>, and also in code</td></tr>
+<tr><td>Characters that parsers take differently</td><td>NUL, and a carriage return without a line feed</td></tr>
+<tr><td>Text too small to read</td><td>More than two nested elements that make text smaller, such as <code>&lt;sub&gt;&lt;sub&gt;&lt;sub&gt;</code>. See below</td></tr>
+<tr><td>Nesting deeper than 50 levels</td><td>Quotes in quotes, lists in lists</td></tr>
+</tbody></table>
+</div>
+<p>A second attribution counts in code, comments and tooltips too. It is matched on
+its letters: spaces, invisible characters, character references, line breaks,
+case, accents, emphasis, punctuation and lookalike letters make no difference.
+Text that a reader cannot see is no distance between two words.</p>
+<ul>
+<li><strong>Reference.</strong> This is the project name in any form, such as <code>Shantytown</code>,
+<code>intigraph/shantytown</code> or a bare URL. It is also a link or image that leads to
+the project, whatever its text says. The reference counts when it starts
+within 40 letters after "Sent by". A link to the project without these words
+before it passes.</li>
+<li><strong>Text that may be out of view.</strong> The body of <code>&lt;details&gt;</code>, the alternative text
+of an image, struck-out text, a formula and the source of a diagram are judged
+both with and without that text, in every combination.</li>
+<li><strong>Small text.</strong> These elements count, in HTML and in Markdown together: <code>sub</code>,
+<code>sup</code>, <code>small</code>, <code>code</code>, <code>tt</code>, <code>samp</code>, <code>kbd</code>, <code>pre</code> and <code>h4</code> to <code>h6</code>. They are
+the ones that GitHub's published style sheet (<code>@primer/css</code> 22.3.5) or a
+browser shows smaller, and <code>h4</code>. Two levels pass, because <code>&lt;sub&gt;&lt;sup&gt;</code> is in
+use and still readable: at 75% each, 16 pixels become 9. A third level leaves
+less than 7, so it is refused whatever the text says. A code span in
+<code>&lt;sub&gt;&lt;sup&gt;</code> is a third level.</li>
+<li><strong>Blank characters.</strong> These count as spacing: all characters with the Unicode
+property <code>Default_Ignorable_Code_Point</code> (<code>DerivedCoreProperties.txt</code>, Unicode
+16.0), such as the Hangul fillers; the blank characters U+2800, U+13441,
+U+13442 and U+1D159 outside that property; and combining marks, which are drawn
+on the letter before them.</li>
+<li><strong>Formulas.</strong> Any text between two dollar signs may be a formula. A paragraph
+with a command such as <code>\phantom</code>, or with a dollar sign and then a <code>%</code>, is
+refused when its words could form the claim in any order, or with any of its
+words left out.</li>
+<li><strong>Tables.</strong> The cells are checked in any order, because a reader can follow a
+column as well as a row.</li>
+<li><strong>Right-to-left letters.</strong> Hebrew, Arabic and similar letters can change the
+order in which the words around them are displayed. The result depends on the
+width of the page, so the command does not compute it. If a body has such
+letters, it is refused when its words could form the claim in any order. Other
+right-to-left text passes.</li>
+</ul>
+<p>Ordinary text with these words is refused too, so rephrase it. Write tags and
+placeholders as code: GitHub drops an unknown tag such as <code>&lt;name&gt;</code> from the
+displayed text anyway.</p>
+<p>Closed code blocks, closed <code>&lt;details&gt;</code>, tables, lists, task lists, images and
+comments pass. That includes a marker comment such as <code>&lt;!-- name:abc --&gt;</code> in its
+own paragraph directly before the footer.</p>
+<h3 id="what-is-not-promised"><a class="header" href="#what-is-not-promised">What is not promised</a></h3>
+<ul>
+<li><strong>Other wordings.</strong> "Posted by another agent", or "Sent by another agent"
+without a reference to the project, is not recognized as a second attribution
+unless it has the emoji pair. The same holds for a reference that starts more
+than 40 letters after "Sent by", or that uses a short link or another name.</li>
+<li><strong>Pictures.</strong> Text in an image is not read, nor is text that only appears when
+a formula or diagram is drawn, such as a letter written as its number
+(<code>\unicode</code>) or the result of a macro.</li>
+<li><strong>Diagrams.</strong> The source of a diagram is judged as a whole. A comment inside it
+counts as visible, and the order of its parts is the order in the source.</li>
+<li><strong>Small or thin characters.</strong> Superscript letters such as <code>ᵃ</code> and marks such as
+the modifier apostrophe <code>ʼ</code> are letters for Unicode. They count as visible,
+also inside two levels of small text. So does each emoji name, such as <code>:zap:</code>.</li>
+<li><strong>The reader's settings.</strong> The size of small text comes from the style sheet
+above. An app, an email or a browser with other settings can show it smaller.</li>
+<li><strong>Scrolled text.</strong> Text beyond the right edge of a wide code block or table
+counts as visible.</li>
+<li><strong>GitHub's own rendering.</strong> It was not tried. The parser is
+<a href="https://github.com/kivikakk/comrak">comrak</a>, a Rust port of GitHub's published
+<code>cmark-gfm</code>. The version and settings that GitHub runs are not public.</li>
+</ul>
+<p>Known differences between the parsers and GitHub, and what the command does
+about them:</p>
+<ul>
+<li>Older <code>cmark-gfm</code> versions stop reading code spans after an unmatched run of
+backticks. A paragraph with a stray backtick and a <code>&lt;</code> inside a code span is refused.</li>
+<li>Older versions do not accept <code>--</code> inside an inline comment. Such a comment is
+refused if it contains a <code>&lt;</code>.</li>
+<li>The parsers limit nesting differently. The command stops far below either limit.</li>
+<li>GitHub cleans the HTML after parsing and then adds emoji, mentions, alerts,
+math and diagrams. The command does not run these steps. It knows the robot
+and house emoji names, and treats every other emoji name as an unknown letter.
+It does not know what a math command does, only that it may hide or move text.</li>
+</ul>
+<h3 id="early-hook-checks"><a class="header" href="#early-hook-checks">Early hook checks</a></h3>
+<p>The paired controller uses the embedded rules independently of hook mode.
+With the <code>quipu</code> feature, managed Shantytown agent hooks can also set
+<code>shantytown_github = true</code> under <code>[yupana.policy]</code> in the user configuration.
+This option defaults to false. Checkout settings cannot change it.
+With Quipu enabled and both rules projected, enforce mode denies recognized
+direct <code>gh pr</code> and <code>gh issue</code> sends in pre-bash and selected GitHub writes
+through <code>mcp__github__</code> and <code>mcp__codex_apps__github_</code> in pre-mcp.
+Neither hook receives verified author evidence. A projected pair without
+owners grants no automatic permissions.</p>
+<p>Advise mode only warns. Off and observe are silent. A send these checks
+allow prints nothing. When the projection or the rule pair is missing there
+is no verdict, so the checks are inactive and silent, and each miss is counted
+as <code>github_policy_unknown</code> in the metrics spool. Session start reports an
+unreachable projection once, but not a missing endpoint or rule pair. Aliases, scripts, raw APIs,
+browser actions and queued delivery may bypass hook recognition. Keep the
+protected controller check at the final send boundary on every attempt.</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="replay-measuring-a-rule-before-it-refuses-anything"><a class="header" href="#replay-measuring-a-rule-before-it-refuses-anything">Replay: measuring a rule before it refuses anything</a></h1>
 <p>The promotion ladder in <a href="https://github.com/scbrown/yupana/blob/main/docs/work-scoped-governance.md">work-scoped governance</a> gates the move from <code>advise</code> to
 <code>enforce</code> on evidence, not on a date: <em>would this rule have blocked anything that
