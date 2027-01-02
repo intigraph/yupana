@@ -122,14 +122,19 @@ fn check(destination: Option<(&str, &str)>, body: &str) -> Outcome {
     if !config.policy.shantytown_github || mode.is_silent() || !config.quipu.enabled {
         return Outcome::Allow;
     }
+    // No reachable pair means no rule to apply: no verdict, so it is counted
+    // and logged, never said per call. Session start reports an unreachable
+    // projection once, but not a missing endpoint or a missing pair.
+    if config.quipu.endpoint.is_empty() {
+        return super::unknown_quietly("github_policy_unknown", "no Quipu endpoint");
+    }
     let mut registry = crate::project::ProjectionRegistry::new(&config.quipu.endpoint);
-    if config.quipu.endpoint.is_empty()
-        || super::daemon_projection::projected(&config, &mut registry).is_err()
-    {
-        return Outcome::Notify("yupana: GitHub policies unavailable".into());
+    if let Err(e) = super::daemon_projection::projected(&config, &mut registry) {
+        eprintln!("yupana: GitHub publication NOT EVALUATED: projection unavailable ({e})");
+        return super::unknown_quietly("github_policy_unknown", e);
     }
     let Some(rules) = registry.github_policies else {
-        return Outcome::Allow;
+        return super::unknown_quietly("github_policy_unknown", "projection lacks the rule pair");
     };
     let request = Publication {
         destination,

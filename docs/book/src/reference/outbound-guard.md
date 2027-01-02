@@ -162,7 +162,10 @@ through `mcp__github__` and `mcp__codex_apps__github_` in pre-mcp.
 Neither hook receives verified author evidence. A projected pair without
 owners grants no automatic permissions.
 
-Advise mode only warns. Off and observe are silent. Missing projections
-can leave these checks inactive or advisory. Aliases, scripts, raw APIs,
+Advise mode only warns. Off and observe are silent. A send these checks
+allow prints nothing. When the projection or the rule pair is missing there
+is no verdict, so the checks are inactive and silent, and each miss is counted
+as `github_policy_unknown` in the metrics spool. Session start reports an
+unreachable projection once, but not a missing endpoint or rule pair. Aliases, scripts, raw APIs,
 browser actions and queued delivery may bypass hook recognition. Keep the
 protected controller check at the final send boundary on every attempt.
