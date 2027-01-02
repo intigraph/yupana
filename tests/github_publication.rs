@@ -222,18 +222,7 @@ fn pre_bash_folds_scope_and_github_and_an_allow_prints_nothing() {
 /// verdict. Neither hook says anything, and the miss is counted.
 #[test]
 fn no_projected_pair_is_silent_and_counted() {
-    let missing: [(&str, fn(&Path)); 3] = [
-        ("no pair", |_| {}),
-        ("no cache", |root| {
-            std::fs::remove_file(root.join("projection.json")).unwrap();
-        }),
-        ("no endpoint", |root| {
-            let path = root.join(".config/bobbin/config.toml");
-            let text = std::fs::read_to_string(&path).unwrap();
-            std::fs::write(path, text.replace("http://127.0.0.1:1", "")).unwrap();
-        }),
-    ];
-    for (what, remove) in missing {
+    for what in ["no pair", "no cache", "no endpoint"] {
         for mode in ["advise", "enforce"] {
             for (tool, args) in [
                 ("Bash", json!({"command":"gh pr comment 1 -b sensitive"})),
@@ -244,7 +233,14 @@ fn no_projected_pair_is_silent_and_counted() {
             ] {
                 let dir = tempfile::tempdir().unwrap();
                 host(dir.path(), true, mode, "", false);
-                remove(dir.path());
+                if what == "no cache" {
+                    std::fs::remove_file(dir.path().join("projection.json")).unwrap();
+                }
+                if what == "no endpoint" {
+                    let path = dir.path().join(".config/bobbin/config.toml");
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    std::fs::write(path, text.replace("http://127.0.0.1:1", "")).unwrap();
+                }
                 let (out, metrics) = run(dir.path(), tool, &args);
                 assert_eq!(out, "", "{what} {mode} {tool}");
                 assert!(metrics.contains("github_policy_unknown"), "{what} {tool}");
