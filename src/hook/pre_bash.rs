@@ -44,12 +44,10 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
     let cmd = command_of(&buf);
     record_invocation(&buf, cmd.is_some());
 
+    // A payload with no readable command has no verdict: counted, not said.
     #[cfg(feature = "quipu")]
     if cmd.is_none() {
-        println!(
-            "{}",
-            super::system_message("yupana: private graph write NOT EVALUATED (unreadable input)")
-        );
+        let _ = super::unknown_quietly("pre_bash_unreadable", "no command in the hook payload");
     }
     if let Some(cmd) = cmd {
         let input = crate::hook::HookInput::parse(&buf);
@@ -110,14 +108,18 @@ pub fn run_pre_bash() -> anyhow::Result<()> {
         let private = super::pre_edit::Outcome::Allow;
         // The scope check rides AFTER the record, deliberately: the trace is
         // the product and must not depend on a policy decision succeeding.
-        if let Some(text) = scope_refusal(&buf, &resolved) {
-            println!("{}", super::deny_envelope(&text));
+        let scope = scope_refusal(&buf, &resolved);
+        if let Some(super::pre_edit::Outcome::Deny(text)) = &scope {
+            println!("{}", super::deny_envelope(text));
         } else {
+            let scope = scope.unwrap_or(super::pre_edit::Outcome::Allow);
             // Folded rather than nested: a plane is added by extending this
             // list, not by wrapping the expression one layer deeper.
-            let outcome = [hold, memory, landing, poll, ci, disk, private, github]
-                .into_iter()
-                .fold(super::pre_edit::Outcome::Allow, combine_advisories);
+            let outcome = [
+                scope, hold, memory, landing, poll, ci, disk, private, github,
+            ]
+            .into_iter()
+            .fold(super::pre_edit::Outcome::Allow, combine_advisories);
             #[cfg(feature = "quipu")]
             let outcome = super::hook_authoring::bash_advice(outcome, input.as_ref(), &root, &cmd);
             match outcome {
@@ -152,15 +154,16 @@ pub(super) fn combine_advisories(
 
 /// The action-scope verdict for a resolved command, or `None` for silence.
 ///
-/// Returns the DENY text only at `enforce`. At `advise` it emits the record and
-/// a stderr line and returns `None` — the same staging the path rung uses, and
-/// for the same reason: a deployment arms the boundary once it has seen what it
-/// would have refused. At `observe` it emits the record and nothing else.
+/// A DENY at `enforce`. At `advise` it emits the record and returns the
+/// advisory — a verdict with its rule, delivered like every other advise — the
+/// same staging the path rung uses, and for the same reason: a deployment arms
+/// the boundary once it has seen what it would have refused. At `observe` it
+/// emits the record and nothing else.
 ///
 /// Every failure path here is silence. No config, no tenant, an unresolvable
 /// target, or a scope with no target globs all mean "no check performed", which
 /// is not the same as "permitted" and is recorded as neither.
-fn scope_refusal(payload: &str, resolved: &action::Action) -> Option<String> {
+fn scope_refusal(payload: &str, resolved: &action::Action) -> Option<super::pre_edit::Outcome> {
     // An abstention is not a target. See the module note: `Unknown` must never
     // reach a glob, or every pipeline on the host becomes a violation.
     if resolved.target_class == action::TargetClass::Unknown {
@@ -215,13 +218,12 @@ fn scope_refusal(payload: &str, resolved: &action::Action) -> Option<String> {
         return None;
     }
     if !denying {
-        eprintln!(
+        return Some(super::pre_edit::Outcome::Notify(format!(
             "yupana: {} (advisory: action_scope is not \"enforce\")",
             violation.message
-        );
-        return None;
+        )));
     }
-    Some(violation.message)
+    Some(super::pre_edit::Outcome::Deny(violation.message))
 }
 
 /// Emit ONE record per invocation, unconditionally, before anything can

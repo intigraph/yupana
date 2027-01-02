@@ -465,8 +465,13 @@ fn an_unknown_mode_is_reported_and_only_reports() {
         let repo = world.repo("r");
         world.bash(&repo, "echo x >> tracked.txt");
         let output = world.stop_output(&repo);
-        assert!(output.stdout.is_empty(), "{output:?}");
-        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            output.stdout.is_empty() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        // Said where the operator looks for it: the hook log.
+        let said = std::fs::read_to_string(world.path("home/.local/state/yupana/hook.log"))
+            .unwrap_or_default();
         assert!(said.contains("treated as `report`"), "{said}");
         let m = &world.metrics("stop_check")[0];
         assert_eq!((&m["mode"], &m["notes"]), (&json!("report"), &json!(1)));

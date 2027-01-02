@@ -48,24 +48,23 @@ pub(super) fn check(
         return Outcome::Allow;
     }
     let Some(rules) = registry.admission_policies() else {
-        return Outcome::Notify("yupana: landing admission NOT EVALUATED: projection has no admission catalogue (UNKNOWN, not an observed empty set)".into());
+        return super::unknown_quietly(
+            "admission_unknown",
+            "projection has no admission catalogue",
+        );
     };
     if rules.is_empty() {
         return Outcome::Allow;
     }
     let Some((authority, repository)) = identity(landing, root) else {
-        return Outcome::Notify(
-            "yupana: landing admission NOT EVALUATED: command repository authority is UNKNOWN"
-                .into(),
+        return super::unknown_quietly(
+            "admission_unknown",
+            "command repository authority is UNKNOWN",
         );
     };
     let body: serde_json::Value = match serde_json::from_str(payload) {
         Ok(body) => body,
-        Err(_) => {
-            return Outcome::Notify(
-                "yupana: landing admission NOT EVALUATED: unreadable hook payload".into(),
-            )
-        }
+        Err(_) => return super::unknown_quietly("admission_unknown", "unreadable hook payload"),
     };
     let context = body
         .get("landing_admission_context")

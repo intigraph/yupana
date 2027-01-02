@@ -105,22 +105,25 @@ fn installed_hook_contract_and_data_only_trigger_change() {
 }
 
 #[test]
-fn missing_expired_and_block_tier_caches_report_unevaluated() {
+fn missing_expired_and_block_tier_caches_say_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let mut cache = setup(root);
     cache["trajectory_policies"][0]["tier"] = serde_json::json!("block");
     save(root, &cache);
+    // No trajectory decision is made in any of these, so the model hears
+    // nothing; the reason is counted and kept in the hook log.
     let block = hook(root, "post-edit", "block", None);
-    assert!(block.contains("NOT EVALUATED"), "{block}");
-    assert!(block.contains("pre-edit enforcement point"), "{block}");
+    assert!(block.is_empty(), "{block}");
     cache.as_object_mut().unwrap().remove("trajectory_policies");
     save(root, &cache);
-    assert!(hook(root, "post-edit", "old", None).contains("predates the trajectory channel"));
+    assert!(hook(root, "post-edit", "old", None).is_empty());
     cache["trajectory_policies"] = serde_json::json!([]);
     save(root, &cache);
     assert!(!hook(root, "post-edit", "empty", None).contains("NOT EVALUATED"));
     cache["written_at"] = serde_json::json!(1);
     save(root, &cache);
-    assert!(hook(root, "post-edit", "expired", None).contains("NOT EVALUATED"));
+    assert!(hook(root, "post-edit", "expired", None).is_empty());
+    let kept = std::fs::read_to_string(root.join("state/yupana/hook.log")).unwrap();
+    assert!(kept.contains("predates the trajectory channel"), "{kept}");
 }

@@ -188,7 +188,8 @@ fn modes_and_limits() {
     assert!(hook(root, "off", &block, tool, &graph).is_empty());
     assert!(hook(root, "advise", &block, tool, &graph).contains("permissionDecision"));
     assert!(hook(root, "advise", &json!([]), tool, &graph).is_empty());
-    assert!(hook(root, "enforce", &Value::Null, tool, &graph).contains("NOT EVALUATED"));
+    // A projection with no private catalogue has no rule to apply: silent.
+    assert!(hook(root, "enforce", &Value::Null, tool, &graph).is_empty());
     assert!(hook(root, "enforce", &rules(), tool, &Value::Null).contains("NOT EVALUATED"));
     std::fs::write(root.join("large"), vec![0; 1_048_577]).unwrap();
     std::fs::write(root.join("small"), "ok").unwrap();

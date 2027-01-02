@@ -236,7 +236,13 @@ fn action_scope_observes_without_output() {
         )
     };
     let advise = with("advise");
-    assert!(advise.stderr.contains("outside the capability scope"));
+    // An advise is a verdict: it reaches the pane, not stderr.
+    assert!(
+        advise.stdout.contains("outside the capability scope"),
+        "{}",
+        advise.stdout
+    );
+    assert!(advise.stderr.is_empty());
     assert_eq!(advise.kind("action_scope")[0]["result"], "advise");
     let enforce = with("enforce");
     assert!(enforce.stdout.contains("\"deny\""));

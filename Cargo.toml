@@ -1,6 +1,6 @@
 [package]
 name = "yupana"
-version = "0.29.2"
+version = "0.29.3"
 edition = "2021"
 description = "In-memory, multi-tenant code-analysis engine — the structural signal for the Bobbin × Quipu stack"
 authors = ["Steve Brown"]
@@ -137,7 +137,8 @@ quipu-signing = { version = "0.1", optional = true }
 # quipu = { git = "https://github.com/scbrown/quipu", rev = "<pin-in-phase-4>", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = { version = "0.2", optional = true }
+# Not optional: every build diverts a hook's stderr into the hook log (dup2).
+libc = "0.2"
 
 [features]
 default = []
@@ -157,7 +158,7 @@ langs-extra = [
 # Rust CFG control dependence and bounded interprocedural value flow.
 cpg = []
 # Phase 4: promote committed facts into Quipu, SHACL-validated.
-quipu = ["dep:libc", "dep:spargebra", "dep:oxrdf", "dep:oxttl", "dep:oxrdfio", "dep:rudof_lib", "dep:ureq", "dep:ring", "dep:quipu-signing"]
+quipu = ["dep:spargebra", "dep:oxrdf", "dep:oxttl", "dep:oxrdfio", "dep:rudof_lib", "dep:ureq", "dep:ring", "dep:quipu-signing"]
 # FR-35..FR-39: the game-state harness — generic (non-code) fact ingestion, the
 # `graph-pattern` policy plane, the order guard, speculative what-if, and
 # per-(game, faction) tenancy. Unlike the removed `lsp`/`cpg` flags, this one

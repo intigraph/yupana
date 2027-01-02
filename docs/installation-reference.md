@@ -172,7 +172,7 @@ the agent is told which other files call what it just changed:
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "yupana hook post-edit" }]
+        "hooks": [{ "type": "command", "command": "command -v yupana >/dev/null 2>&1 || exit 0; out=$(yupana hook post-edit) || exit 0; printf %s \"$out\"" }]
       }
     ]
   }

@@ -186,6 +186,84 @@ fn the_moved_entries_are_byte_identical_to_what_st_emits() {
     assert_eq!(edit["harnesses"], json!(["claude", "opencode"]));
 }
 
+/// Every command a direct install writes, for both harnesses.
+fn installed_commands() -> Vec<String> {
+    let mut out = Vec::new();
+    for harness in [Harness::Claude, Harness::Codex] {
+        let mut config = json!({});
+        merge(&mut config, &bundle(), harness);
+        for groups in config["hooks"].as_object().unwrap().values() {
+            for g in groups.as_array().unwrap() {
+                for h in g["hooks"].as_array().unwrap() {
+                    out.push(h["command"].as_str().unwrap().to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn every_installed_command_is_guarded_and_the_bundle_is_not() {
+    let commands = installed_commands();
+    assert!(!commands.is_empty());
+    for command in &commands {
+        assert!(command.starts_with(PRESENCE_GUARD), "{command}");
+    }
+    // st de-duplicates against its own byte-identical copies; see PRESENCE_GUARD.
+    for h in bundle()["hooks"].as_array().unwrap() {
+        assert!(!h["command"].as_str().unwrap().contains("command -v"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installed_command_on_a_host_without_yupana_prints_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in installed_commands() {
+        let out = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&command)
+            .env("PATH", dir.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{command}");
+        assert!(
+            out.stdout.is_empty() && out.stderr.is_empty(),
+            "{command}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn install_replaces_the_unguarded_line_and_uninstall_removes_both() {
+    let b = bundle();
+    let (event, matcher, command) = hooks_for(&b, Harness::Claude).remove(0);
+    let mut group = json!({"hooks": [{"type": "command", "command": command}]});
+    if let Some(m) = &matcher {
+        group["matcher"] = json!(m);
+    }
+    let mut config = json!({"hooks": {event.clone(): [group.clone()]}});
+    assert_eq!(
+        present(&config, &b, Harness::Claude).0,
+        1,
+        "the bare form counts"
+    );
+    merge(&mut config, &b, Harness::Claude);
+    let commands: Vec<&str> = config["hooks"][&event]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g["matcher"].as_str() == matcher.as_deref())
+        .flat_map(|g| g["hooks"].as_array().unwrap())
+        .filter_map(|h| h["command"].as_str())
+        .collect();
+    assert_eq!(commands, vec![installed(&command)]);
+    let mut legacy = json!({"hooks": {event: [group]}});
+    assert_eq!(remove(&mut legacy, &b, Harness::Claude), 1);
+}
+
 #[test]
 fn pre_bash_stays_out_of_the_bundle() {
     // Where the deployment's Bash guard already runs pre-bash, st suppresses

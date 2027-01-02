@@ -4,12 +4,14 @@
 # arming: ci; release asset publication contract invokes this script.
 """
 
+import functools
 import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
 import tempfile
@@ -324,6 +326,88 @@ def load_tests(loader, tests, pattern):
     provider_tests = load("repository_embedding_controls", ROOT / "test-repository-share-embedding.py")
     tests.addTests(loader.loadTestsFromModule(provider_tests))
     return tests
+
+
+class ReleaseReads(unittest.TestCase):
+    """Forge reads survive a dropped connection; the upload is never repeated."""
+
+    setUp = Publication.setUp
+
+    def attempt(self, failures):
+        """Run publish() against a fake forge; failures maps an action to its failing calls."""
+        names, calls, pauses, published = [], [], [], {}
+        engine = self.root / "engine"
+        engine.mkdir()
+        for name in ("quipu", "quipu-server", "bobbin"):
+            (engine / name).write_text(name)
+
+        def command(args):
+            args = [str(value) for value in args]
+            if args[0] == "git":
+                return "" if "status" in args else self.revision + "\n"
+            action = args[2]
+            calls.append(action)
+            folder = Path(args[args.index("--dir") + 1]) if action == "download" else None
+            if calls.count(action) <= failures.get(action, 0):
+                if folder:
+                    (folder / names[0]).write_text("partial")
+                raise subprocess.CalledProcessError(1, args, stderr="net/http: TLS handshake timeout")
+            if action == "view":
+                return json.dumps({"assets": [{"name": name} for name in published]})
+            if action == "upload":
+                for path in map(Path, args[6:]):
+                    published[path.name] = path.read_bytes()
+                    names.append(path.name)
+                return ""
+            for name, data in published.items():
+                with (folder / name).open("xb") as handle:
+                    handle.write(data)
+            return ""
+
+        def build(revision, source, tooling, binary, bobbin, stage):
+            shutil.copytree(self.stage, stage)
+
+        environment = {
+            "QUIPU_SHARE_HOLD_FILE": str(self.root / "no-hold"),
+            "QUIPU_SHARE_ENGINE_BIN": str(engine / "quipu"),
+            "QUIPU_SHARE_ENGINE_SOURCE": str(engine),
+            "QUIPU_SHARE_BOBBIN": str(engine / "bobbin"),
+            "QUIPU_SHARE_ENGINE_REVISION": self.revision,
+            "QUIPU_SHARE_ENGINE_BIN_SHA256": publisher.digest(engine / "quipu"),
+            "QUIPU_SHARE_ENGINE_SERVER_SHA256": publisher.digest(engine / "quipu-server"),
+            "QUIPU_SHARE_BOBBIN_SHA256": publisher.digest(engine / "bobbin"),
+        }
+        loader = SimpleNamespace(
+            spec_from_file_location=lambda *_: SimpleNamespace(loader=SimpleNamespace(exec_module=lambda _: None)),
+            module_from_spec=lambda _: SimpleNamespace(build=build))
+        read = functools.partial(publisher.read_release, pause=pauses.append)
+        outcome = None
+        with patch.dict(os.environ, environment), \
+                patch.object(publisher, "command", command), \
+                patch.object(publisher, "read_release", read), \
+                patch.object(publisher, "importlib", SimpleNamespace(util=loader)):
+            try:
+                outcome = publisher.publish("v1.2.3", self.revision, self.root / "output")
+            except subprocess.CalledProcessError as error:
+                outcome = error
+        return outcome, calls, pauses
+
+    def test_dropped_reads_recover_and_upload_happens_once(self):
+        outcome, calls, pauses = self.attempt({"view": 1, "download": 2})
+        self.assertIs(outcome["published_and_read_back"], True)
+        self.assertEqual(calls, ["view", "view", "upload", "download", "download", "download"])
+        self.assertEqual(pauses, [5, 5, 10])
+
+    def test_failed_upload_is_not_retried(self):
+        outcome, calls, pauses = self.attempt({"upload": 1})
+        self.assertIsInstance(outcome, subprocess.CalledProcessError)
+        self.assertEqual((calls, pauses), (["view", "upload"], []))
+
+    def test_persistent_read_failure_is_bounded_and_uploads_nothing(self):
+        outcome, calls, pauses = self.attempt({"view": 99})
+        self.assertIsInstance(outcome, subprocess.CalledProcessError)
+        self.assertEqual(calls, ["view"] * (len(publisher.READ_PAUSES) + 1))
+        self.assertEqual(pauses, list(publisher.READ_PAUSES))
 
 
 class CommandStderr(unittest.TestCase):

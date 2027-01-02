@@ -72,6 +72,8 @@ pub mod goldenpath;
 pub mod graph;
 pub mod grounding;
 pub mod hook;
+/// Where a hook's stderr goes instead of the agent's pane.
+pub mod hook_log;
 pub mod hooks_install;
 pub mod hosting;
 /// Source-bound static HTTP candidate extraction.

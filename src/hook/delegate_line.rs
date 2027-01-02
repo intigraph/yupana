@@ -21,8 +21,7 @@ pub(super) fn note_command(payload: &str, command: &str) {
     match policies(&input) {
         Ok(policies) => record_command(Some(session), command, &policies),
         Err(error) => {
-            // The next post-edit also reports the gap to the model. Stderr
-            // keeps the command-side observation failure independently visible.
+            // No verdict: the hook log keeps it (stderr is diverted there).
             eprintln!("yupana trajectory NOT EVALUATED: {error}");
         }
     }
@@ -37,10 +36,15 @@ pub(super) fn advisory(payload: &str) -> Option<String> {
     let session = input.session_id.as_deref()?;
     match policies(&input) {
         Ok(policies) => advice(Some(session), &policies),
-        Err(error) if super::first_notice_for_session(Some(session), "trajectory-unavailable") => {
-            Some(format!("yupana trajectory NOT EVALUATED: {error}. Run yupana refresh-projection; no trajectory decision was made."))
+        // No trajectory decision was made, so nothing is said to the model:
+        // the reason is counted and kept in the hook log, once per session.
+        Err(error) => {
+            if super::first_notice_for_session(Some(session), "trajectory-unavailable") {
+                eprintln!("yupana trajectory NOT EVALUATED: {error}");
+                crate::metrics::emit("trajectory_unknown", &[("reason", error.into())]);
+            }
+            None
         }
-        Err(_) => None,
     }
 }
 

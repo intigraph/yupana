@@ -157,7 +157,7 @@ fn ambient_advise_stays_a_ceiling_over_enforce() {
 }
 
 #[test]
-fn unknown_scope_PRODUCES_an_advisory_for_the_delivery_gate() {
+fn unknown_scope_is_RECORDED_and_says_nothing() {
     let session = format!("scope-arm-test-{}", std::process::id());
     let d = ladder_fallback(
         &config(Mode::Enforce, Mode::Advise),
@@ -167,15 +167,11 @@ fn unknown_scope_PRODUCES_an_advisory_for_the_delivery_gate() {
         None,
         None,
     );
-    let Outcome::Notify(message) = &d.outcome else {
-        panic!(
-            "unknown scope must notify, not allow silently: {:?}",
-            d.outcome
-        );
-    };
-    assert!(message.contains("UNGUARDED"), "says unguarded: {message}");
-    // The producer remains deterministic. The shared delivery boundary owns
-    // once-per-session suppression so a changed cause can speak again.
+    // No scope was evaluated, so there is no verdict to say — but the gap is
+    // still RECORDED as an `unknown-scope` constraint, never a silent pass.
+    assert_eq!(d.outcome, Outcome::Allow);
+    assert_eq!(d.constraints[0].id, "unknown-scope");
+    // The producer remains deterministic.
     let d2 = ladder_fallback(
         &config(Mode::Enforce, Mode::Advise),
         &input(&session),
@@ -353,13 +349,10 @@ fn a_derivation_that_cannot_be_drawn_falls_through_to_UNKNOWN() {
             Some("aegis-child"),
             Some(&plane),
         );
-        let msg = match &d.outcome {
-            Outcome::Notify(m) => m.clone(),
-            other => panic!("{why}: expected the unknown notice, got {other:?}"),
-        };
-        assert!(
-            msg.contains("UNGUARDED by scope"),
-            "{why}: expected unknown-scope, got: {msg}"
+        assert_eq!(d.outcome, Outcome::Allow, "{why}");
+        assert_eq!(
+            d.constraints[0].id, "unknown-scope",
+            "{why}: expected unknown-scope"
         );
     }
 }

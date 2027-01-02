@@ -87,10 +87,11 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
     let source = match super::daemon_projection::projected(&config, &mut registry) {
         Ok(source) => source,
         Err(e) => {
-            return notify(&format!(
-                "memory policy was NOT EVALUATED: governed policy projection failed ({e}). \
-                     The command is allowed, loudly fail-open."
-            ))
+            // No verdict: logged and counted, never said in the pane.
+            eprintln!(
+                "yupana: memory policy was NOT EVALUATED: governed policy projection failed ({e})"
+            );
+            return super::unknown_quietly("memory_policy_unknown", e);
         }
     };
     if !registry
@@ -103,10 +104,8 @@ pub(super) fn check(payload: &str, command: &str) -> Outcome {
     let reading = match read_meminfo() {
         Ok(reading) => reading,
         Err(e) => {
-            return notify(&format!(
-                "memory policy SIGNAL LOST: {e}. The command is allowed UNGOVERNED by \
-                     memory; the guard fails open rather than inventing a host-wide outage."
-            ))
+            eprintln!("yupana: memory policy SIGNAL LOST: {e}");
+            return super::unknown_quietly("memory_policy_unknown", format!("signal lost: {e}"));
         }
     };
     evaluate(
@@ -201,12 +200,6 @@ fn evaluate(
             violations.join("\n")
         ))
     }
-}
-
-#[cfg(feature = "quipu")]
-fn notify(message: &str) -> Outcome {
-    eprintln!("yupana: {message}");
-    Outcome::Notify(format!("yupana: {message}"))
 }
 
 #[cfg(test)]
