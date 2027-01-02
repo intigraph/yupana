@@ -4,7 +4,7 @@ use github_command::{assert_rendered, configured, invoke, refused, request, FOOT
 use serde_json::{json, Value};
 use std::path::Path;
 
-const LONG: &str = include_str!("fixtures/github_publication_long.md");
+const LONG: &str = include_str!("fixtures/github_publication_long.txt");
 
 fn with_body(body: &str) -> String {
     let mut req = request();
@@ -201,9 +201,12 @@ fn a_second_attribution_is_refused_however_it_is_written() {
 #[test]
 fn ordinary_bodies_pass_unchanged() {
     let home = configured();
-    let crlf = LONG.replace('\n', "\r\n");
+    // Trailing spaces are content. The source checks would strip them in the file.
+    let long = LONG.replace("a break:\n", "a break:  \n");
+    assert_ne!(long, LONG);
+    let crlf = long.replace('\n', "\r\n");
     for body in [
-        LONG,
+        &long,
         &crlf,
         "Thanks.",
         "Trailing spaces  \nand a tab\t\nend  ",

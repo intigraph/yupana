@@ -69,7 +69,7 @@ Setext heading
 --------------
 
 Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop. 5 < 7 && 7 > 5. Emphasis_in_words
-stays, 2*3*4 too. Trailing spaces force a break:  
+stays, 2*3*4 too. Trailing spaces force a break:
 next line.
 
 ![Before and after](https://example.com/shot.png "Screenshot")
