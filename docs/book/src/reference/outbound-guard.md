@@ -269,6 +269,25 @@ Advise mode only warns. Off and observe are silent. A send these checks
 allow prints nothing. When the projection or the rule pair is missing there
 is no verdict, so the checks are inactive and silent, and each miss is counted
 as `github_policy_unknown` in the metrics spool. Session start reports an
-unreachable projection once, but not a missing endpoint or rule pair. Aliases, scripts, raw APIs,
-browser actions and queued delivery may bypass hook recognition. Keep the
-protected controller check at the final send boundary on every attempt.
+unreachable projection once, but not a missing endpoint or rule pair.
+
+Pre-bash recognizes these forms of `gh`, with options before or after the verb:
+
+- `gh pr` and `gh issue` with `create`, `new` or `comment`, and `gh pr review`,
+  whatever their options are.
+- `gh pr` and `gh issue` with `edit`, `close` or `reopen`, when they carry a
+  body, a body file or a comment. The value may be a separate word or joined to
+  the option, as in `-bText`, `-Ffile` or `--body=Text`.
+
+It does not recognize these, which can also publish text:
+
+- `gh api`, also when it writes a comment, review or description.
+- `gh release create` and `gh release edit`, with `--notes` or `--notes-file`.
+- `gh pr merge` with a commit subject or body, and `gh pr revert`.
+- A changed title without a body, and `gh pr edit` or `gh issue edit` without
+  options, which asks for the text in a terminal.
+- Other commands such as `gh gist`, `gh project` and `gh label`.
+- A group or verb from a shell variable, a `gh` alias or extension, a script
+  file, another program, a browser and queued delivery.
+
+Keep the protected controller check at the final send boundary on every attempt.

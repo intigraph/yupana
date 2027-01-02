@@ -133,6 +133,7 @@ fn mcp_requires_protected_author_and_consent() {
 
 #[test]
 fn bash_only_recognized_sends() {
+    let mut wrong = Vec::new();
     for (cmd, deny) in [
         ("gh pr view 42", false),
         ("echo 'gh pr review 42 --comment'", false),
@@ -141,13 +142,80 @@ fn bash_only_recognized_sends() {
         ("gh issue comment 1 -b sensitive", true),
         ("echo ok && gh -R org/repo pr review 3 --approve", true),
         ("gh pr edit 1 --body=sensitive", true),
+        // An option may stand before the verb, which still receives it.
+        ("gh pr -R org/repo comment 1 -b sensitive", true),
+        ("gh pr -Rorg/repo comment 1", true),
+        ("gh pr -R=org/repo review 1 --approve", true),
+        ("gh pr --repo org/repo create --fill", true),
+        ("gh issue --repo=org/repo comment 1", true),
+        ("gh -R org/repo issue -R org/repo edit 1 -F draft", true),
+        ("gh pr --body sensitive edit 1", true),
+        ("gh pr -bsensitive edit 1", true),
+        ("bash -c 'gh pr -R org/repo comment 1 -F draft'", true),
+        ("gh pr new --fill", true),
+        ("gh issue -R org/repo new -F draft", true),
+        // Body files, and values joined to a short option.
+        ("gh pr edit 1 -F draft", true),
+        ("gh pr edit 1 -Fdraft", true),
+        ("gh issue edit 1 --body-file=draft", true),
+        ("gh issue edit 1 -F - <<'EOF'\nsensitive\nEOF", true),
+        ("gh pr edit 1 -bsensitive", true),
+        ("gh issue edit 1 -b=sensitive", true),
+        ("gh pr edit 1 -b\"$(cat draft)\"", true),
+        ("gh pr comment 1 -bsensitive", true),
+        ("gh pr close 1 -csensitive", true),
+        ("gh pr close 1 -dcsensitive", true),
+        ("gh pr close 1 -dc sensitive", true),
+        ("gh issue close 1 -r completed -c sensitive", true),
+        ("gh issue reopen 1 -csensitive", true),
+        // The same letters in a value, an operand or a read are not a body.
+        ("gh pr -R org/repo view 42", false),
+        ("gh pr -R comment view 42", false),
+        ("gh pr --repo org/create list", false),
+        ("gh pr -R org/repo edit 1 --add-label bug", false),
+        ("gh pr edit 1 -t -bold", false),
+        ("gh pr edit 1 --title -bold -B main", false),
+        ("gh pr edit 1 -tbFc", false),
+        ("gh pr edit 1 -Rbob/cli -mFc", false),
+        ("gh pr close 1 -d", false),
+        ("gh issue close 1 -rcompleted", false),
+        ("gh issue close 1 --reason -c", false),
+        ("gh pr list -B main", false),
+        ("gh pr close -- -c", false),
+        // Cut off before the verb or its value.
+        ("gh", false),
+        ("gh pr", false),
+        ("gh pr -R", false),
+        ("gh pr -R org/repo", false),
+        ("gh pr -- comment 1", false),
+        ("gh pr edit 1 -", false),
+        // Known to stay open: see the list in the outbound guard reference.
+        ("gh release create v1 -n sensitive", false),
+        ("gh api repos/org/repo/issues/1/comments -f body=x", false),
+        ("gh pr merge 1 -b sensitive", false),
+        ("gh pr edit 1 -t sensitive", false),
     ] {
         let out = hook(true, "enforce", "Bash", &json!({"command":cmd}));
-        assert_eq!(
-            out.contains(r#""permissionDecision":"deny""#),
-            deny,
-            "{out}"
-        );
+        if out.contains(r#""permissionDecision":"deny""#) != deny {
+            wrong.push(format!("{cmd:?}, expected deny={deny}: {out}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Recognizing more forms must not switch the check on.
+#[test]
+fn bash_sends_stay_silent_until_enabled() {
+    for cmd in [
+        "gh pr -R org/repo comment 1",
+        "gh pr edit 1 -F draft",
+        "gh pr edit 1 -bsensitive",
+    ] {
+        let args = json!({"command":cmd});
+        assert_eq!(hook(false, "enforce", "Bash", &args), "", "{cmd}");
+        assert_eq!(hook(true, "observe", "Bash", &args), "", "{cmd}");
+        let advice = hook(true, "advise", "Bash", &args);
+        assert!(advice.contains(GITHUB) && !advice.contains("deny"), "{cmd}");
     }
 }
 
